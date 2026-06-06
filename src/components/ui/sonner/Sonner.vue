@@ -9,11 +9,23 @@ import {
 } from '@lucide/vue';
 
 
+import { computed } from "vue"
 import type { ToasterProps } from "vue-sonner"
 import { Toaster as Sonner } from "vue-sonner"
 import { cn } from "@/lib/utils"
 
 const props = defineProps<ToasterProps>()
+const delegatedProps = computed(() => {
+  const { toastOptions: _toastOptions, ...rest } = props
+  return rest
+})
+const mergedToastOptions = computed(() => ({
+  ...props.toastOptions,
+  classes: {
+    ...props.toastOptions?.classes,
+    toast: cn('rounded-2xl', props.toastOptions?.classes?.toast),
+  },
+}))
 </script>
 
 <template>
@@ -30,12 +42,8 @@ const props = defineProps<ToasterProps>()
       '--gray5': 'var(--border)',
       '--gray12': 'var(--popover-foreground)',
     }"
-    :toast-options="{
-      classes: {
-        toast: 'rounded-2xl',
-      },
-    }"
-    v-bind="props"
+    :toast-options="mergedToastOptions"
+    v-bind="delegatedProps"
   >
     <template #success-icon>
       <CircleCheckIcon class="size-4" />
