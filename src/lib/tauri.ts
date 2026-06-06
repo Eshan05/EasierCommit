@@ -3,7 +3,7 @@
 // IPC contract is auditable in one place.
 import { invoke } from '@tauri-apps/api/core'
 import { open } from '@tauri-apps/plugin-dialog'
-import { openUrl } from '@tauri-apps/plugin-opener'
+import { openPath, openUrl, revealItemInDir } from '@tauri-apps/plugin-opener'
 import type {
   BackdatedCommitArgs,
   CommitResult,
@@ -66,6 +66,14 @@ export function signOut(): Promise<void> {
 
 export function openExternal(url: string): Promise<void> {
   return openUrl(url)
+}
+
+export function openNativePath(path: string): Promise<void> {
+  return openPath(path)
+}
+
+export function revealNativePath(path: string): Promise<void> {
+  return revealItemInDir(path)
 }
 
 // ── GitHub data (routed through Rust → gh CLI or token). ──

@@ -6,6 +6,7 @@ import App from './App.vue'
 // Self-hosted Geist (variable) — bundled, no network needed offline.
 import '@fontsource-variable/geist/index.css'
 import '@fontsource-variable/geist-mono/index.css'
+import 'vue-sonner/style.css'
 import './assets/index.css'
 import './lib/icons'
 

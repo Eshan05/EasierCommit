@@ -1,10 +1,31 @@
 <script lang="ts" setup>
+import {
+  CircleCheckIcon,
+  InfoIcon,
+  TriangleAlertIcon,
+  OctagonXIcon,
+  Loader2Icon,
+  XIcon,
+} from '@lucide/vue';
+
+
+import { computed } from "vue"
 import type { ToasterProps } from "vue-sonner"
-import { CircleCheckIcon, InfoIcon, Loader2Icon, OctagonXIcon, TriangleAlertIcon, XIcon } from "@lucide/vue"
 import { Toaster as Sonner } from "vue-sonner"
 import { cn } from "@/lib/utils"
 
 const props = defineProps<ToasterProps>()
+const delegatedProps = computed(() => {
+  const { toastOptions: _toastOptions, ...rest } = props
+  return rest
+})
+const mergedToastOptions = computed(() => ({
+  ...props.toastOptions,
+  classes: {
+    ...props.toastOptions?.classes,
+    toast: cn('rounded-2xl', props.toastOptions?.classes?.toast),
+  },
+}))
 </script>
 <template>
   <Sonner
@@ -14,8 +35,14 @@ const props = defineProps<ToasterProps>()
       '--normal-text': 'var(--popover-foreground)',
       '--normal-border': 'var(--border)',
       '--border-radius': 'var(--radius)',
+      '--gray2': 'var(--popover)',
+      '--gray3': 'var(--border)',
+      '--gray4': 'var(--border)',
+      '--gray5': 'var(--border)',
+      '--gray12': 'var(--popover-foreground)',
     }"
-    v-bind="props">
+    :toast-options="mergedToastOptions"
+    v-bind="delegatedProps">
     <template #success-icon>
       <CircleCheckIcon class="size-4" />
     </template>

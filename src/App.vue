@@ -8,6 +8,7 @@ import RepoList from '@/features/repos/RepoList.vue'
 import CommitComposer from '@/features/commit/CommitComposer.vue'
 import CommitGraph from '@/features/graph/CommitGraph.vue'
 import FileIcon from '@/features/icons/FileIcon.vue'
+import { Toaster } from '@/components/ui/sonner'
 import {
   ResizableHandle,
   ResizablePanel,
@@ -17,14 +18,14 @@ import { Button } from '@/components/ui/button'
 import { Icon } from '@iconify/vue'
 import type { Component } from 'vue'
 import {
-  LucideArrowDownAZ,
-  LucideClock,
-  LucideFileType,
-  LucideFolderTree,
-  LucideGitBranch,
-  LucideGitCompareArrows,
-  LucideListOrdered,
-} from 'lucide-vue-next'
+  ArrowDownAZ as LucideArrowDownAZ,
+  Clock as LucideClock,
+  FileType as LucideFileType,
+  FolderTree as LucideFolderTree,
+  GitBranch as LucideGitBranch,
+  GitCompareArrows as LucideGitCompareArrows,
+  ListOrdered as LucideListOrdered,
+} from '@lucide/vue'
 import { Badge } from '@/components/ui/badge'
 import { type SortKey } from '@/stores/workspace'
 
@@ -147,7 +148,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
       </div>
     </header>
     <!-- Contributions strip (full width) -->
-    <div data-kbd="heatmap" class="w-full min-w-0 shrink-0 overflow-hidden border-b border-border px-4 py-3 no-scrollbar!">
+    <div data-kbd="heatmap"
+      class="w-full min-w-0 shrink-0 overflow-hidden border-b border-border px-4 py-3 no-scrollbar!">
       <Heatmap />
     </div>
     <!-- Resizable: Graph │ Source Control │ Composer -->
@@ -220,5 +222,6 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
         </div>
       </ResizablePanel>
     </ResizablePanelGroup>
+    <Toaster close-button position="bottom-right" />
   </div>
 </template>

@@ -24,6 +24,8 @@ pub struct RepoInfo {
     pub commit_count: Option<u32>,
     /// Committer time of HEAD, epoch milliseconds. None if no commits.
     pub last_commit_ms: Option<i64>,
+    /// Committer time of the first reachable commit, epoch milliseconds. None if no commits.
+    pub first_commit_ms: Option<i64>,
     /// Local `user.email` — must match a verified GitHub email to count.
     pub user_email: Option<String>,
     pub user_name: Option<String>,
@@ -87,6 +89,10 @@ pub fn scan_repo(path: &str) -> Result<RepoInfo, AppError> {
         .ok()
         .and_then(|s| s.trim().parse::<i64>().ok())
         .map(|secs| secs * 1000);
+    let first_commit_ms = run_git(&top, &["log", "--reverse", "-1", "--format=%ct", "HEAD"])
+        .ok()
+        .and_then(|s| s.trim().parse::<i64>().ok())
+        .map(|secs| secs * 1000);
     let user_email = run_git(&top, &["config", "user.email"])
         .ok()
         .filter(|s| !s.is_empty());
@@ -124,6 +130,7 @@ pub fn scan_repo(path: &str) -> Result<RepoInfo, AppError> {
         head,
         commit_count,
         last_commit_ms,
+        first_commit_ms,
         user_email,
         user_name,
         has_remote,

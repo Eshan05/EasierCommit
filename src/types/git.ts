@@ -33,6 +33,8 @@ export interface RepoInfo {
   commitCount: number | null
   /** Committer time of HEAD, epoch ms; null if no commits yet. */
   lastCommitMs: number | null
+  /** Committer time of the first reachable commit, epoch ms; null if no commits yet. */
+  firstCommitMs: number | null
   /** Local user.email — must match a verified GitHub email to count. */
   userEmail: string | null
   userName: string | null

@@ -22,7 +22,7 @@ import {
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { CalendarDate, getLocalTimeZone, today, type DateValue } from "@internationalized/date";
 import { useTimeoutFn } from "@vueuse/core";
-import { LucideChevronDown } from "lucide-vue-next";
+import { ChevronDown as LucideChevronDown } from "@lucide/vue";
 import { CalendarRoot } from "reka-ui";
 
 const todayDate = today(getLocalTimeZone());

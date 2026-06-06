@@ -145,6 +145,23 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     else entry.selected.push(file)
   }
 
+  function selectFiles(path: string, files: string[]) {
+    const entry = find(path)
+    if (!entry) return
+    entry.selected = Array.from(new Set(files))
+  }
+
+  function addSelectedFiles(path: string, files: string[]) {
+    const entry = find(path)
+    if (!entry) return
+    entry.selected = Array.from(new Set([...entry.selected, ...files]))
+  }
+
+  function clearRepoSelection(path: string) {
+    const entry = find(path)
+    if (entry) entry.selected = []
+  }
+
   function clearSelection() {
     for (const r of repos.value) r.selected = []
   }
@@ -246,6 +263,9 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     rescan,
     remove,
     toggleFile,
+    selectFiles,
+    addSelectedFiles,
+    clearRepoSelection,
     clearSelection,
     commitSelected,
   }
