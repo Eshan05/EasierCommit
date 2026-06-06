@@ -1,0 +1,11 @@
+# Dependencies
+node_modules
+
+# Vite build output
+dist
+
+# Local env / editor
+.DS_Store
+*.local
+.vscode/*
+!.vscode/extensions.json
