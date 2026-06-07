@@ -1,8 +1,8 @@
 use serde::ser::SerializeStruct;
 use thiserror::Error;
 
-/// One error type for every command. Serializes to `{ kind, message }` so the
-/// frontend can branch on `kind` while still showing a human message.
+// One error type for every command. Serializes to `{ kind, message }` so the
+// FE can branch on `kind` while still showing a human message.
 #[derive(Debug, Error)]
 pub enum AppError {
     #[error("could not run git (is it installed and on PATH?): {0}")]
@@ -20,7 +20,7 @@ pub enum AppError {
     #[error("OS keychain error: {0}")]
     Keychain(String),
     #[error(
-        "GitHub OAuth client id is not configured. Create a GitHub OAuth App \
+        "GitHub OAuth Client ID is not configured. Create a GitHub OAuth App \
          with Device Flow enabled, then set EASIERCOMMIT_GITHUB_CLIENT_ID (or \
          bake it into auth/mod.rs)."
     )]

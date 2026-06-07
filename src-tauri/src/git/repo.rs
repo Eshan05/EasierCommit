@@ -12,25 +12,25 @@ use super::run::run_git;
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RepoInfo {
-    /// Canonical work-tree root (resolved via `git rev-parse --show-toplevel`).
+    /// Canonical work-tree root (Resolved via `git rev-parse --show-toplevel`).
     pub path: String,
     pub name: String,
     pub current_branch: Option<String>,
-    /// Best-effort default branch — what GitHub counts contributions against.
+    /// Best-effort default branch. What GitHub counts contributions against.
     pub default_branch: Option<String>,
-    /// Short HEAD sha, if any commits exist.
+    /// Short HEAD SHA, if any commits exist.
     pub head: Option<String>,
-    /// Number of commits reachable from HEAD (current branch). None if no commits.
+    /// Number of commits reachable from HEAD. None if no commits.
     pub commit_count: Option<u32>,
-    /// Committer time of HEAD, epoch milliseconds. None if no commits.
+    /// Committer time of HEAD, epochms. None if no commits.
     pub last_commit_ms: Option<i64>,
     /// Committer time of the first reachable commit, epoch milliseconds. None if no commits.
     pub first_commit_ms: Option<i64>,
-    /// Local `user.email` — must match a verified GitHub email to count.
+    /// Local `user.email`. Must match a verified GitHub email to count.
     pub user_email: Option<String>,
     pub user_name: Option<String>,
     pub has_remote: bool,
-    /// Normalized https web URL of the first remote (for "Open on GitHub" links).
+    /// Normalized https web URL of the first remote ("Open on GitHub" links).
     pub remote_url: Option<String>,
     pub changes: Vec<ChangeEntry>,
 }
@@ -41,18 +41,17 @@ pub struct ChangeEntry {
     pub path: String,
     /// Original path for renames/copies.
     pub orig_path: Option<String>,
-    /// Porcelain index (staged) status char, e.g. "M", "A", "D", " ".
+    /// Porcelain index (Staged) status char, EX: "M", "A", "D", " ".
     pub index_status: String,
-    /// Porcelain work-tree (unstaged) status char.
+    /// Porcelain work-tree (Unstaged) status char.
     pub worktree_status: String,
     pub staged: bool,
     pub untracked: bool,
-    /// Lines added vs HEAD (for untracked files, the whole file's line count).
+    /// Lines added vs HEAD (For untracked files, the whole file's line count).
     pub additions: u32,
     /// Lines deleted vs HEAD.
     pub deletions: u32,
-    /// Total line count of the current working-tree file. None if the file is
-    /// deleted, binary, or too large to count.
+    /// Total line count of the current working-tree file. None if the file is deleted, binary, or too large to count.
     pub loc: Option<u32>,
     /// Filesystem last-modified time, epoch milliseconds. None if unavailable.
     pub mtime_ms: Option<i64>,
@@ -84,7 +83,7 @@ pub fn scan_repo(path: &str) -> Result<RepoInfo, AppError> {
     let commit_count = run_git(&top, &["rev-list", "--count", "HEAD"])
         .ok()
         .and_then(|s| s.trim().parse::<u32>().ok());
-    // Committer time of HEAD, epoch millis — for "time since last commit".
+    // Committer time of HEAD, epochms. For "time since last commit".
     let last_commit_ms = run_git(&top, &["log", "-1", "--format=%ct", "HEAD"])
         .ok()
         .and_then(|s| s.trim().parse::<i64>().ok())
@@ -139,9 +138,7 @@ pub fn scan_repo(path: &str) -> Result<RepoInfo, AppError> {
     })
 }
 
-/// Normalize a git remote URL (ssh or https) to an https web base URL.
-/// `git@github.com:o/r.git` → `https://github.com/o/r`. Returns None for
-/// shapes we don't recognize (e.g. local paths).
+/// Normalize a git remote URL (ssh or https) to an https web base URL. `git@github.com:o/r.git` → `https://github.com/o/r`. Returns None for shapes we don't recognize
 fn web_url(remote: &str) -> Option<String> {
     let r = remote.trim().trim_end_matches('/').trim_end_matches(".git");
     if r.is_empty() {
@@ -178,9 +175,7 @@ fn default_branch(top: &Path) -> Option<String> {
     None
 }
 
-/// Parse `git status --porcelain=v1 -z` output. With `-z`, records are
-/// NUL-separated and paths are unquoted; rename/copy records are followed by
-/// an extra NUL-separated original path.
+/// Parse `git status --porcelain=v1 -z` output. With `-z`, records are NUL-separated and paths are unquoted; rename/copy records are followed by an extra NUL-separated original path.
 fn parse_status(raw: &str) -> Vec<ChangeEntry> {
     let mut entries = Vec::new();
     let mut tokens = raw.split('\0');
@@ -224,7 +219,7 @@ fn parse_status(raw: &str) -> Vec<ChangeEntry> {
 }
 
 /// Fill in per-file change size (vs HEAD), total line count, and fs mtime.
-/// Best-effort: anything that fails just leaves the defaults.
+/// Best-effort: Anything that fails just leaves the defaults.
 fn augment_stats(top: &Path, changes: &mut [ChangeEntry]) {
     // One diff covers staged + unstaged edits to tracked files, keyed by path.
     let numstat = run_git(top, &["diff", "HEAD", "--numstat", "-z"]).unwrap_or_default();
@@ -244,14 +239,13 @@ fn augment_stats(top: &Path, changes: &mut [ChangeEntry]) {
             ch.additions = add;
             ch.deletions = del;
         } else if ch.untracked {
-            // Brand-new file: every line is an addition.
+            // Brand-new file: Every line is an addition.
             ch.additions = ch.loc.unwrap_or(0);
         }
     }
 }
 
-/// Count newline-delimited lines in a text file. Returns None for binary files
-/// (those containing a NUL byte) or files larger than ~8 MB.
+/// Count newline-delimited lines in a text file. Returns None for binary files (those containing a NUL byte) or files larger than ~8 MB.
 fn count_lines(path: &Path) -> Option<u32> {
     let data = std::fs::read(path).ok()?;
     if data.len() > 8_000_000 || data.contains(&0) {
@@ -259,7 +253,7 @@ fn count_lines(path: &Path) -> Option<u32> {
     }
     let mut lines = data.iter().filter(|&&b| b == b'\n').count();
     if data.last().is_some_and(|&b| b != b'\n') {
-        lines += 1; // a final line without a trailing newline still counts
+        lines += 1; // A final line without a trailing newline still counts
     }
     Some(lines as u32)
 }

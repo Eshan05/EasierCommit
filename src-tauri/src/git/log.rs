@@ -1,5 +1,4 @@
-//! Paginated commit log for the graph view. Returns commits with their parent
-//! hashes (for lane/edge computation) and decorations (branch/tag refs).
+//! Paginated commit log for the graph view. Returns commits with their parent hashes (For lane computation) and decorations
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -32,7 +31,7 @@ pub struct Commit {
     pub refs: Vec<CommitRef>,
 }
 
-// Field separator \x1f, record separator \x1e — neither appears in git output.
+// Field separator \x1f, record separator \x1e. Neither appears in git output.
 const FORMAT: &str = "%H%x1f%h%x1f%P%x1f%an%x1f%ae%x1f%at%x1f%D%x1f%s%x1e";
 
 pub fn git_log(repo: &str, limit: u32, skip: u32) -> Result<Vec<Commit>, AppError> {
@@ -48,7 +47,7 @@ pub fn git_log(repo: &str, limit: u32, skip: u32) -> Result<Vec<Commit>, AppErro
 
     let out = match run_git(&p, &to_refs(&args)) {
         Ok(out) => out,
-        // A repo with no commits yet isn't an error for the graph — it's empty.
+        // A repo with no commits yet isn't an error for the graph
         Err(AppError::Git(msg)) if msg.contains("does not have any commits") => {
             return Ok(Vec::new())
         }
@@ -58,13 +57,13 @@ pub fn git_log(repo: &str, limit: u32, skip: u32) -> Result<Vec<Commit>, AppErro
     Ok(parse_log(&out))
 }
 
-// ── Per-commit details (lazy: fetched on hover/expand) ──────────────────────
+// Per-commit details (Lazy)
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FileChange {
     pub path: String,
-    /// Original path for renames/copies (the "from" side).
+    /// Original path for renames / copies
     pub orig_path: Option<String>,
     /// Single status letter: A | M | D | R | C | T.
     pub status: String,
@@ -84,8 +83,7 @@ pub struct CommitDetails {
     pub files: Vec<FileChange>,
 }
 
-/// Files + line stats for a single commit. Uses `diff-tree --root` so the very
-/// first commit shows as additions; `-z` avoids path-quoting ambiguity.
+/// Files + line stats for a single commit. Uses `diff-tree --root` so the very first commit shows as additions; `-z` avoids path-quoting ambiguity.
 pub fn commit_details(repo: &str, hash: &str) -> Result<CommitDetails, AppError> {
     let p = PathBuf::from(repo);
     let base = ["diff-tree", "--root", "--no-commit-id", "-r", "-z"];
@@ -114,8 +112,7 @@ pub fn commit_details(repo: &str, hash: &str) -> Result<CommitDetails, AppError>
     })
 }
 
-/// `add\tdel\tpath` per file; renames are `add\tdel\t` then NUL `from` NUL `to`.
-/// Returns a map keyed by the (new) path → (additions, deletions, is_binary).
+/// `add\tdel\tpath` per file; renames are `add\tdel\t` then NUL `from` NUL `to`. Returns a map keyed by the (new) path → (additions, deletions, is_binary).
 pub(crate) fn parse_numstat_z(raw: &str) -> HashMap<String, (u32, u32, bool)> {
     let toks: Vec<&str> = raw.split('\0').collect();
     let mut map = HashMap::new();
@@ -151,8 +148,7 @@ pub(crate) fn parse_numstat_z(raw: &str) -> HashMap<String, (u32, u32, bool)> {
     map
 }
 
-/// `<status>` NUL `path` (or `R100` NUL `from` NUL `to`). Joined with numstat
-/// counts by the new path. Preserves git's file order.
+/// `<status>` NUL `path` (or `R100` NUL `from` NUL `to`). Joined with numstat counts by the new path. Preserves git's file order.
 fn parse_name_status_z(raw: &str, counts: &HashMap<String, (u32, u32, bool)>) -> Vec<FileChange> {
     let toks: Vec<&str> = raw.split('\0').collect();
     let mut out = Vec::new();

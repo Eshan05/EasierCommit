@@ -1,5 +1,4 @@
-//! GitHub OAuth Device Flow: no client secret, no redirect server — ideal for
-//! a desktop app. Show the user a code, they authorize in a browser, we poll.
+//! GitHub OAuth Device Flow: No client secret, no redirect server
 
 use std::thread::sleep;
 use std::time::{Duration, Instant};

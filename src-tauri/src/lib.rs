@@ -33,5 +33,5 @@ pub fn run() {
       commands::github::contribution_calendar,
     ])
     .run(tauri::generate_context!())
-    .expect("error while running tauri application");
+    .expect("Error while running tauri application");
 }

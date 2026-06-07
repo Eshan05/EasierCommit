@@ -14,8 +14,7 @@ pub struct BackdatedCommit {
     pub files: Vec<String>,
     pub message: String,
     /// Git-parseable date string. The frontend sends ISO-8601 with offset,
-    /// e.g. "2024-03-10T14:30:00+05:30". Applied to BOTH author and committer
-    /// dates so the commit lands on the chosen day everywhere.
+    /// EX "2024-03-10T14:30:00+05:30". Applied to BOTH author and committer dates so the commit lands on the chosen day everywhere.
     pub date: String,
     /// Optional author override ("Name <email>" is assembled from the two).
     pub author_name: Option<String>,
@@ -25,7 +24,7 @@ pub struct BackdatedCommit {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CommitResult {
-    /// Short sha of the new commit.
+    /// Short SHA of new commit.
     pub commit: String,
     pub branch: Option<String>,
 }
@@ -43,13 +42,12 @@ pub fn backdated_commit(args: BackdatedCommit) -> Result<CommitResult, AppError>
         return Err(AppError::Invalid("no date provided".into()));
     }
 
-    // Stage exactly the selected paths (handles modified, new, and deleted).
+    // Stage exactly the selected paths (Handles modified, new, and deleted).
     let mut add: Vec<String> = vec!["add".into(), "--".into()];
     add.extend(args.files.iter().cloned());
     run_git(&repo, &to_refs(&add))?;
 
-    // Scope the commit to the same pathspec so unrelated already-staged
-    // changes don't get swept into this backdated commit.
+    // Scope the commit to the same pathspec so unrelated already-staged changes don't get swept into this backdated commit.
     let mut commit: Vec<String> = vec!["commit".into(), "-m".into(), args.message.clone()];
     if let (Some(name), Some(email)) = (&args.author_name, &args.author_email) {
         if !name.is_empty() && !email.is_empty() {
@@ -88,7 +86,7 @@ pub struct PushArgs {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PushResult {
-    /// git's stderr/stdout summary (push reports progress on stderr).
+    /// It is git's stderr / stdout summary
     pub output: String,
 }
 
@@ -101,7 +99,7 @@ pub fn push(args: PushArgs) -> Result<PushResult, AppError> {
             a.push(branch);
         }
     }
-    // `--porcelain` gives a machine-stable summary line we can surface.
+    // See `--porcelain` gives a machine-stable summary line we can surface.
     a.push("--porcelain".into());
     let output = run_git_with_env(&repo, &to_refs(&a), &[])?;
     Ok(PushResult { output })

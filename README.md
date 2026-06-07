@@ -1,9 +1,8 @@
 # EasierCommit
 
 <div align="center">
-
+  <img src='./EC.png' alt='EasierCommit app screenshot' width='600' />
   <h3 align="center">Desktop App For Granular Commits</h3>
-
   <p>
     EasierCommit lets you stage and commit from multiple local repositories at once, queue planned commits, and inspect history from a single dashboard with a GitHub-aware workflow.
   </p>

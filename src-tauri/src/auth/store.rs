@@ -1,5 +1,4 @@
-//! Token persistence in the OS keychain (Windows Credential Manager, macOS
-//! Keychain, Linux Secret Service). The token never leaves Rust.
+//! Token persistence in the OS keychain (Windows Credential Manager, macOS Keychain, Linux Secret Service). The token never leaves Rust.
 
 use crate::error::AppError;
 

@@ -16,7 +16,7 @@ pub struct GithubUser {
     pub name: Option<String>,
     pub avatar_url: String,
     pub verified_emails: Vec<String>,
-    /// Year the account was created — earliest selectable year for the heatmap.
+    /// Year the account was created - earliest selectable year for the heatmap.
     pub created_year: i32,
 }
 
@@ -25,7 +25,7 @@ pub struct GithubUser {
 pub struct AuthStatus {
     pub signed_in: bool,
     pub user: Option<GithubUser>,
-    /// "gh" | "token" | null — which backend authenticated the session.
+    /// "gh" | "token" | null - which backend authenticated the session.
     pub source: Option<String>,
 }
 
@@ -34,7 +34,7 @@ pub struct AuthStatus {
 pub struct ContributionDay {
     pub date: String,
     pub count: i64,
-    /// 0–4, matching GitHub's 5 color buckets (NONE … FOURTH_QUARTILE).
+    /// 0-4, matching GitHub's 5 color buckets (NONE … FOURTH_QUARTILE).
     pub level: u8,
     /// 0 = Sunday … 6 = Saturday.
     pub weekday: u8,

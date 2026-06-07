@@ -3,14 +3,12 @@ use std::process::Command;
 
 use crate::error::AppError;
 
-/// Run `git <args>` inside `repo`, returning trimmed stdout. On failure the
-/// error carries git's stderr verbatim.
+/// Run `git <args>` inside `repo`, returning trimmed stdout. On failure the error carries git's stderr verbatim.
 pub fn run_git(repo: &Path, args: &[&str]) -> Result<String, AppError> {
     run_git_with_env(repo, args, &[])
 }
 
-/// Like [`run_git`] but with extra environment variables (used to backdate
-/// commits via `GIT_AUTHOR_DATE` / `GIT_COMMITTER_DATE`).
+/// Like [`run_git`] but with extra environment variables (used to backdate commits via `GIT_AUTHOR_DATE` / `GIT_COMMITTER_DATE`).
 pub fn run_git_with_env(
     repo: &Path,
     args: &[&str],
@@ -52,8 +50,7 @@ pub fn to_refs(args: &[String]) -> Vec<&str> {
     args.iter().map(String::as_str).collect()
 }
 
-/// On Windows, spawning a child process from a GUI app flashes a console
-/// window. `CREATE_NO_WINDOW` keeps it hidden. No-op elsewhere.
+/// On Windows, spawning a child process from a GUI app flashes a console window. `CREATE_NO_WINDOW` keeps it hidden. No-op elsewhere.
 #[cfg(windows)]
 fn suppress_console_window(cmd: &mut Command) {
     use std::os::windows::process::CommandExt;

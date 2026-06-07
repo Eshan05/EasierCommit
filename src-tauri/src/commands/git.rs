@@ -16,8 +16,7 @@ pub async fn git_available() -> Result<String, AppError> {
         .map_err(|e| AppError::Io(e.to_string()))?
 }
 
-/// Inspect a folder: confirm it's a git work tree and return branch/identity
-/// info plus the working-tree changes available to commit.
+/// Inspect a folder: confirm it's a git work tree and return branch/identity info plus the working-tree changes available to commit.
 #[tauri::command]
 pub async fn scan_repo(path: String) -> Result<RepoInfo, AppError> {
     tauri::async_runtime::spawn_blocking(move || do_scan(&path))
