@@ -11,9 +11,21 @@ import { Icon } from '@iconify/vue'
 
 import { useCommitLog } from './useCommitLog'
 import { computeGraph } from './lanes'
+import {
+  absDate,
+  groupedRefs,
+  initials,
+  refIcon,
+  rel,
+  relSuffix,
+  splitPath,
+  statusColor,
+  subjectTextStyle,
+  trianglePoints,
+} from './commitGraphFormat'
 import { commitDetails, openExternal } from '@/lib/tauri'
 import { useAuthStore } from '@/stores/auth'
-import type { Commit, CommitDetails, CommitRef } from '@/types/commit'
+import type { Commit, CommitDetails } from '@/types/commit'
 import FileIcon from '@/features/icons/FileIcon.vue'
 
 const props = defineProps<{ repo: string; remoteUrl?: string | null }>()
@@ -196,39 +208,6 @@ watch(virtualRows, (rows) => {
   }
 })
 
-// ── Formatting helpers ──
-function rel(ts: number): string {
-  const diff = Date.now() / 1000 - ts
-  const day = 86400
-  if (diff < 3600) return `${Math.max(1, Math.floor(diff / 60))}m`
-  if (diff < day) return `${Math.floor(diff / 3600)}h`
-  if (diff < day * 30) return `${Math.floor(diff / day)}d`
-  if (diff < day * 365) return `${Math.floor(diff / (day * 30))}mo`
-  return `${Math.floor(diff / (day * 365))}y`
-}
-function pad2(n: number): string {
-  return String(n).padStart(2, '0')
-}
-function relSuffix(ts: number): string {
-  const d = new Date(ts * 1000)
-  const diff = Date.now() - d.getTime()
-  const day = 24 * 60 * 60 * 1000
-  if (diff >= day * 30) return `${pad2(d.getMonth() + 1)}/${pad2(d.getDate())}`
-  return `${pad2(d.getDate())}-${pad2(d.getHours())}`
-}
-const dfDate = new Intl.DateTimeFormat(undefined, { month: 'long', day: 'numeric', year: 'numeric' })
-const dfTime = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' })
-function absDate(ts: number): string {
-  const d = new Date(ts * 1000)
-  return `${dfDate.format(d)} at ${dfTime.format(d)}`
-}
-
-function splitPath(p: string): { name: string; dir: string } {
-  const norm = p.replace(/\\/g, '/')
-  const i = norm.lastIndexOf('/')
-  return i === -1 ? { name: norm, dir: '' } : { name: norm.slice(i + 1), dir: norm.slice(0, i) }
-}
-
 // The lane/node colour for commit i — badges adopt it, like Git Graph.
 function nodeColor(i: number): string {
   return layout.value.nodes[i]?.color ?? '#8b8b8b'
@@ -236,65 +215,6 @@ function nodeColor(i: number): string {
 // Merge commits (2+ parents) render as a hollow ring; normal commits as a dot.
 function isMerge(i: number): boolean {
   return (commits.value[i]?.parents.length ?? 0) >= 2
-}
-
-interface RefBadge {
-  key: string
-  name: string
-  kind: string
-  /** Remote name (e.g. "origin") collapsed onto a local branch of the same name. */
-  remote?: string
-}
-
-/** Group refs the way Git Graph does: a local branch absorbs its matching
- *  remote into a sub-chip; remote-only refs and tags stand alone. */
-function groupedRefs(refs: CommitRef[]): RefBadge[] {
-  const out: RefBadge[] = []
-  const remotes = refs.filter((r) => r.kind === 'remote')
-  const used = new Set<string>()
-
-  for (const r of refs) {
-    if (r.kind !== 'head' && r.kind !== 'branch') continue
-    const match = remotes.find((rm) => {
-      const i = rm.name.indexOf('/')
-      return i > 0 && rm.name.slice(i + 1) === r.name
-    })
-    let remote: string | undefined
-    if (match) {
-      used.add(match.name)
-      remote = match.name.slice(0, match.name.indexOf('/'))
-    }
-    out.push({ key: r.kind + r.name, name: r.name, kind: r.kind, remote })
-  }
-  for (const rm of remotes) {
-    if (!used.has(rm.name)) out.push({ key: 'r' + rm.name, name: rm.name, kind: 'remote' })
-  }
-  for (const r of refs) {
-    if (r.kind === 'tag') out.push({ key: 't' + r.name, name: r.name, kind: 'tag' })
-  }
-  return out
-}
-
-// Iconify names (registered offline in @/lib/icons).
-function refIcon(kind: string): string {
-  return kind === 'tag' ? 'octicon:tag-16' : 'ion:md-git-branch'
-}
-
-function statusColor(letter: string): string {
-  switch (letter) {
-    case 'A':
-    case 'C':
-      return 'text-[#73c991]'
-    case 'D':
-      return 'text-[#c74e39]'
-    case 'R':
-      return 'text-[#6cb6ff]'
-    case 'T':
-      return 'text-[#c586c0]'
-    case 'M':
-    default:
-      return 'text-[#e2c08d]'
-  }
 }
 
 // Show the signed-in user's avatar only when the commit is plausibly theirs.
@@ -307,27 +227,6 @@ function isMe(c: Commit): boolean {
 }
 function isExternalCommit(c: Commit): boolean {
   return !!auth.user && !isMe(c)
-}
-function trianglePoints(x: number, y: number): string {
-  const r = NODE_R + 1
-  return `${x} ${y - r},${x + r} ${y + r},${x - r} ${y + r}`
-}
-function subjectTextStyle(i: number): Record<string, string> {
-  const color = nodeColor(i)
-  return {
-    backgroundImage: `linear-gradient(90deg, color-mix(in srgb, ${color} 45%, var(--foreground)) 0%, var(--foreground) 18%, var(--foreground) 100%)`,
-    backgroundClip: 'text',
-    WebkitBackgroundClip: 'text',
-    color: 'transparent',
-  }
-}
-function initials(name: string): string {
-  return name
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((s) => s[0]?.toUpperCase() ?? '')
-    .join('')
 }
 
 const copied = ref<string | null>(null)
@@ -381,7 +280,7 @@ function openCommit(hash: string) {
           <template v-for="(node, i) in layout.nodes" :key="i">
             <polygon
               v-if="isExternalCommit(commits[i])"
-              :points="trianglePoints(xOf(node.col), yC(i))"
+              :points="trianglePoints(xOf(node.col), yC(i), NODE_R + 1)"
               :style="{ fill: node.color, stroke: 'var(--card)', strokeWidth: 1.5 }" />
             <!-- Merge: colored ring with a dark gap; else a solid dot. -->
             <circle
@@ -450,7 +349,7 @@ function openCommit(hash: string) {
                   </span>
                   <span
                     class="truncate text-xs"
-                    :style="subjectTextStyle(vrow.index)">
+                    :style="subjectTextStyle(nodeColor(vrow.index))">
                     {{ commits[vrow.index].subject }}
                   </span>
                 </div>

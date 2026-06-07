@@ -13,26 +13,19 @@ import { useQueueStore, type QueueFile } from '@/stores/queue'
 import { SORT_KEYS, type SortKey, type WorkspaceRepo } from '@/stores/workspace'
 import type { ChangeEntry } from '@/types/git'
 import FileIcon from '@/features/icons/FileIcon.vue'
+import RepoListToolbar from '@/features/repos/RepoListToolbar.vue'
+import RepoWarnings from '@/features/repos/RepoWarnings.vue'
+import type { GroupMode, ViewFilter } from '@/features/repos/repoListTypes'
 import {
-  CloudOff as LucideCloudOff,
   Copy as LucideCopy,
   ExternalLink as LucideExternalLink,
-  FolderPlus as LucideFolderPlus,
   FolderOpen as LucideFolderOpen,
   GitBranch as LucideGitBranch,
-  MailWarning as LucideMailWarning,
   Trash2 as LucideTrash2,
 } from '@lucide/vue'
 import { Badge } from '@/components/ui/badge'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Checkbox } from '@/components/ui/checkbox'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
 import {
   Collapsible,
   CollapsibleContent,
@@ -47,9 +40,6 @@ import {
   ContextMenuTrigger,
 } from '@/components/ui/context-menu'
 import { openNativePath, revealNativePath } from '@/lib/tauri'
-
-type ViewFilter = 'all' | 'changed' | 'selected' | 'queued'
-type GroupMode = 'status' | 'folder' | 'extension'
 
 const ws = useWorkspaceStore()
 const auth = useAuthStore()
@@ -355,54 +345,12 @@ function removeFromQueue(repoPath: string, filePath: string) {
 </script>
 <template>
   <div class="space-y-3" @keydown="onSortShortcut">
-    <div v-if="ws.repos.length" class="space-y-1.5">
-      <div class="flex items-center gap-1.5">
-        <input
-          v-model="filter"
-          data-sc-filter
-          type="text"
-          placeholder="Filter files  ( / )"
-          class="min-w-0 flex-1 rounded-md border border-border bg-background px-2 py-1 text-xs outline-none focus-visible:ring-1 focus-visible:ring-ring"
-          @keydown.escape="filter = ''" />
-        <button
-          class="flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
-          title="Open folders"
-          @click="ws.addFolders()">
-          <LucideFolderPlus class="size-3.5" aria-hidden="true" />
-        </button>
-      </div>
-      <div class="flex flex-wrap items-center gap-1">
-        <button
-          v-for="opt in [
-            { value: 'all', label: 'All', title: 'Show all changed and queued files' },
-            { value: 'changed', label: 'Changed', title: 'Show changed files not already in queue' },
-            { value: 'selected', label: 'Selected', title: 'Show selected files' },
-            { value: 'queued', label: 'Queued', title: 'Show queued files' },
-          ]"
-          :key="opt.value"
-          class="rounded-md border px-1.5 py-0.5 text-tiny transition-colors"
-          :class="viewFilter === opt.value
-            ? 'border-primary/50 bg-primary/10 text-foreground'
-            : 'border-border text-muted-foreground hover:bg-accent hover:text-foreground'"
-          :title="opt.title"
-          @click="viewFilter = opt.value as ViewFilter">
-          {{ opt.label }}
-        </button>
-        <Select
-          v-model="groupMode"
-          title="Group files">
-          <SelectTrigger
-            class="ml-auto h-5! w-[92px] rounded-md px-1.5 py-0 text-tiny! text-muted-foreground [&_svg]:size-3">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent class="min-w-28">
-            <SelectItem value="status" class="text-xs">Status</SelectItem>
-            <SelectItem value="folder" class="text-xs">Folder</SelectItem>
-            <SelectItem value="extension" class="text-xs">Extension</SelectItem>
-          </SelectContent>
-        </Select>
-      </div>
-    </div>
+    <RepoListToolbar
+      v-if="ws.repos.length"
+      v-model:filter="filter"
+      v-model:view-filter="viewFilter"
+      v-model:group-mode="groupMode"
+    />
     <p v-if="ws.repos.length === 0" class="text-sm text-muted-foreground"> No repositories open. Use “Open folders” to
       add one or more. </p>
     <div
@@ -632,29 +580,7 @@ function removeFromQueue(repoPath: string, filePath: string) {
                   </Collapsible>
                 </ScrollArea>
               </template>
-              <div class="space-y-1.5 px-2 pt-1.5">
-                <div
-                  v-if="repo.info.defaultBranch && repo.info.currentBranch && repo.info.currentBranch !== repo.info.defaultBranch"
-                  class="flex items-start gap-2 rounded-md border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5">
-                  <LucideGitBranch class="mt-px size-3.5 shrink-0 text-amber-500" aria-hidden="true" />
-                  <p class="text-[11px] leading-snug text-amber-300"> On <span
-                      class="font-medium">{{ repo.info.currentBranch }}</span>, not <span
-                      class="font-medium">{{ repo.info.defaultBranch }}</span>
-                  </p>
-                </div>
-                <div v-else-if="!repo.info.hasRemote"
-                  class="flex items-start gap-2 rounded-md border border-border bg-muted/40 px-2.5 py-1.5">
-                  <LucideCloudOff class="mt-px size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-                  <p class="text-[11px] leading-snug text-muted-foreground">No remote configured.</p>
-                </div>
-                <div v-if="emailMismatch(repo)"
-                  class="flex items-start gap-2 rounded-md border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5">
-                  <LucideMailWarning class="mt-px size-3.5 shrink-0 text-amber-500" aria-hidden="true" />
-                  <p class="text-[11px] leading-snug text-amber-300">
-                    <span class="font-medium">{{ repo.info.userEmail }}</span> isn’t a verified GitHub email.
-                  </p>
-                </div>
-              </div>
+              <RepoWarnings :repo="repo" :email-mismatch="emailMismatch(repo)" />
             </template>
           </div>
         </CollapsibleContent>
