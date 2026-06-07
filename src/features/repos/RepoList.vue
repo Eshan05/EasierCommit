@@ -312,10 +312,17 @@ interface RepoListView {
 }
 
 function matchesView(repo: WorkspaceRepo, ch: ChangeEntry): boolean {
-  if (viewFilter.value === 'all') return true
-  if (viewFilter.value === 'selected') return repo.selected.includes(ch.path)
-  if (viewFilter.value === 'queued') return isQueued(repo.path, ch.path)
-  return !isQueued(repo.path, ch.path)
+  switch (viewFilter.value) {
+    case 'all':
+      return true
+    case 'selected':
+      return repo.selected.includes(ch.path)
+    case 'queued':
+      return isQueued(repo.path, ch.path)
+    case 'changed':
+    default:
+      return !isQueued(repo.path, ch.path)
+  }
 }
 
 function availableChanges(repo: WorkspaceRepo): ChangeEntry[] {
@@ -418,9 +425,11 @@ const fileRowsByKey = computed(() => {
 
 function selectRepo(repo: WorkspaceRepo) {
   ws.selectFiles(repo.path, availableChanges(repo).map((ch) => ch.path))
+  viewFilter.value = 'selected'
 }
 function selectUnstaged(repo: WorkspaceRepo) {
   ws.selectFiles(repo.path, availableChanges(repo).filter((ch) => !ch.staged || ch.untracked).map((ch) => ch.path))
+  viewFilter.value = 'changed'
 }
 function selectQueued(repo: WorkspaceRepo) {
   ws.selectFiles(repo.path, (repo.info?.changes ?? []).filter((ch) => isQueued(repo.path, ch.path)).map((ch) => ch.path))
@@ -461,6 +470,11 @@ async function copyPath(repoPath: string, filePath: string) {
 function removeFromQueue(repoPath: string, filePath: string) {
   queue.removeFileEverywhere(repoPath, filePath)
   toast.info('Removed from queue')
+}
+
+function clearSelectionAndResetView(repoPath: string) {
+  ws.clearRepoSelection(repoPath)
+  viewFilter.value = 'all'
 }
 </script>
 <template>
@@ -578,7 +592,7 @@ function removeFromQueue(repoPath: string, filePath: string) {
               variant="ghost"
               class="h-5 px-1.5 text-tiny"
               title="Clear repo selection"
-              @click="ws.clearRepoSelection(repo.path)">Clear</Button>
+              @click="clearSelectionAndResetView(repo.path)">Clear</Button>
           </div>
         </header>
         <CollapsibleContent>

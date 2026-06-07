@@ -30,7 +30,7 @@ const ws = useWorkspaceStore()
 <template>
   <div
     data-kbd="heatmap"
-    class="w-full min-w-0 shrink-0 overflow-hidden border-b border-border px-4 py-3 no-scrollbar!">
+    class="w-full min-w-0 shrink-0 overflow-hidden border-0 border-border px-4 py-3 no-scrollbar!">
     <Heatmap />
   </div>
   <ResizablePanelGroup direction="horizontal" class="min-h-0 flex-1">
@@ -42,9 +42,7 @@ const ws = useWorkspaceStore()
           </EmptyMedia>
           <EmptyHeader>
             <EmptyTitle>No graph selected</EmptyTitle>
-            <EmptyDescription>
-              Open a repository from source control to inspect its commit history.
-            </EmptyDescription>
+            <EmptyDescription> Open a repository from source control to inspect its commit history. </EmptyDescription>
           </EmptyHeader>
         </Empty>
         <template v-else>
