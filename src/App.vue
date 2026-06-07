@@ -21,6 +21,12 @@ import {
 } from '@/components/ui/button-group'
 import { Icon } from '@iconify/vue'
 import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import {
   ChevronsUpDown as LucideChevronsUpDown,
   GitBranch as LucideGitBranch,
 } from '@lucide/vue'
@@ -35,6 +41,7 @@ import { type SortKey } from '@/stores/workspace'
 const auth = useAuthStore()
 const ws = useWorkspaceStore()
 const activeRepoPopoverOpen = ref(false)
+const shortcutsOpen = ref(false)
 
 // Quick-sort chips for Source Control (state lives in the workspace store).
 const SORTS: { k: SortKey; icon: string; label: string }[] = [
@@ -59,6 +66,68 @@ function selectGraphRepo(path: string) {
   activeRepoPopoverOpen.value = false
 }
 
+const SHORTCUTS: {
+  group: string
+  items: { keys: string[]; label: string }[]
+}[] = [
+    {
+      group: 'Global',
+      items: [
+        { keys: ['?'], label: 'Open shortcuts' },
+        { keys: ['Alt', '1'], label: 'Focus heatmap' },
+        { keys: ['Alt', '2'], label: 'Focus commit graph' },
+        { keys: ['Alt', '3'], label: 'Focus source control' },
+        { keys: ['Alt', '4'], label: 'Focus composer' },
+        { keys: ['Alt', 'R'], label: 'Open repo picker' },
+        { keys: ['Ctrl', '1-9'], label: 'Switch active repo' },
+        { keys: ['/'], label: 'Focus file filter' },
+      ],
+    },
+    {
+      group: 'Sort',
+      items: [
+        { keys: ['1-6'], label: 'Cycle SC sort when file list is focused' },
+      ],
+    },
+    {
+      group: 'Commit Graph',
+      items: [
+        { keys: ['↑', '↓'], label: 'Move focused commit' },
+        { keys: ['Home', 'End'], label: 'Jump to first or last loaded commit' },
+        { keys: ['Enter'], label: 'Expand commit files' },
+        { keys: ['Space'], label: 'Expand commit files' },
+        { keys: ['L', '→'], label: 'Open commit hover card' },
+        { keys: ['H', '←'], label: 'Close commit hover card' },
+        { keys: ['Esc'], label: 'Close commit hover card' },
+      ],
+    },
+    {
+      group: 'Heatmap',
+      items: [
+        { keys: ['←', '→', '↑', '↓'], label: 'Move between days' },
+        { keys: ['Enter'], label: 'Use day for commit date' },
+        { keys: ['Space'], label: 'Use day for commit date' },
+      ],
+    },
+    {
+      group: 'Source Control',
+      items: [
+        { keys: ['Esc'], label: 'Clear file filter' },
+        { keys: ['↑', '↓'], label: 'Move through files' },
+        { keys: ['Shift', '↑/↓'], label: 'Select range' },
+        { keys: ['Enter'], label: 'Toggle selected file' },
+        { keys: ['Space'], label: 'Toggle selected file' },
+      ],
+    },
+    {
+      group: 'Composer',
+      items: [
+        { keys: ['Ctrl', 'Enter'], label: 'Commit current draft' },
+        { keys: ['Ctrl', 'Shift', 'Enter'], label: 'Queue current draft' },
+      ],
+    },
+  ]
+
 // Where Alt+1..4 land inside each region (roving widgets manage the rest).
 const ENTRY: Record<string, string> = {
   heatmap: '[data-cell][tabindex="0"], [data-cell]',
@@ -74,6 +143,11 @@ function focusRegion(name: string) {
 }
 
 function onKeydown(e: KeyboardEvent) {
+  if (e.key === '?' && !isTyping(e)) {
+    e.preventDefault()
+    shortcutsOpen.value = true
+    return
+  }
   // Alt+R -> open repo picker in graph header.
   if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.key.toLowerCase() === 'r') {
     e.preventDefault()
@@ -130,9 +204,10 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
     <header class="flex shrink-0 items-center justify-between gap-4 border-border px-4 py-2">
       <h1 class="shrink-0 text-sm font-semibold">EasierCommit</h1>
       <!-- Source Control quick-sort chips (always visible; press 1–5 in SC too). -->
-      <ButtonGroup v-if="ws.repos.length" class="min-w-0 max-w-full overflow-hidden rounded-md border border-border bg-muted/30">
-        <ButtonGroupText class="h-6 shrink-0 rounded-none border-0 bg-transparent px-2 text-[10px] text-muted-foreground">
-          Sort
+      <ButtonGroup v-if="ws.repos.length"
+        class="min-w-0 max-w-full overflow-hidden rounded-md border border-border bg-muted/30">
+        <ButtonGroupText
+          class="h-6 shrink-0 rounded-none border-0 bg-transparent px-2 text-[10px] text-muted-foreground"> Sort
         </ButtonGroupText>
         <Button
           v-for="(opt, i) in SORTS"
@@ -238,5 +313,47 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
       </ResizablePanel>
     </ResizablePanelGroup>
     <Toaster close-button position="bottom-right" />
+    <Dialog v-model:open="shortcutsOpen">
+      <DialogContent
+        :show-close-button="false"
+        class="flex max-h-[76vh] w-[min(640px,calc(100vw-2rem))] max-w-none flex-col overflow-hidden rounded-lg border border-border p-0 shadow-2xl sm:max-w-none">
+        <div class="flex shrink-0 items-center justify-between gap-3 border-b border-border px-3 py-2">
+          <div>
+            <DialogTitle class="text-xs font-semibold">Keyboard Shortcuts</DialogTitle>
+            <p class="mt-0.5 text-[11px] text-muted-foreground">Press <kbd
+                class="rounded border border-border bg-muted px-1 font-mono text-[9px]">?</kbd> outside text fields.</p>
+          </div>
+          <DialogClose
+            class="rounded-md px-2 py-0.5 text-[11px] text-muted-foreground hover:bg-accent hover:text-foreground">
+            Close </DialogClose>
+        </div>
+        <div class="no-scrollbar min-h-0 overflow-y-auto p-3 sm:columns-2 sm:gap-2">
+          <section
+            v-for="section in SHORTCUTS"
+            :key="section.group"
+            class="mb-2 break-inside-avoid rounded-md border border-border bg-card/60 p-2">
+            <h2 class="mb-1.5 text-tiny font-semibold text-primary">
+              {{ section.group }}
+            </h2>
+            <ul class="space-y-1">
+              <li
+                v-for="item in section.items"
+                :key="`${section.group}-${item.label}`"
+                class="flex items-start justify-between gap-2 text-[11px] leading-4">
+                <span class="text-muted-foreground">{{ item.label }}</span>
+                <span class="flex shrink-0 flex-wrap justify-end gap-0.5">
+                  <kbd
+                    v-for="key in item.keys"
+                    :key="key"
+                    class="min-w-4 rounded border border-border bg-muted px-1 text-center font-mono text-[9px] leading-3.5 text-foreground shadow-sm">
+                    {{ key }}
+                  </kbd>
+                </span>
+              </li>
+            </ul>
+          </section>
+        </div>
+      </DialogContent>
+    </Dialog>
   </div>
 </template>
