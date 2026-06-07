@@ -88,7 +88,7 @@ pnpm tauri build # Installer / EXE
 - The project is intended to run against local Git repositories and your own GitHub identity.
 - Contributions are welcome!
 
-# 🧠 Backend Architecture
+## 🧠 Backend Architecture
 
 Vue uses `src/lib/tauri.ts` as the single IPC entry point, invokes Rust commands registered in `src-tauri/src/lib.rs`, then delegates to `git`, `github`, and `auth` domains.
 
