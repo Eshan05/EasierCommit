@@ -1,14 +1,18 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { FolderPlus as LucideFolderPlus } from '@lucide/vue'
 
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import {
   Select,
   SelectContent,
+  SelectGroup,
   SelectItem,
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { registerShortcutTarget } from '@/features/shortcuts/focusRegistry'
 import { useWorkspaceStore } from '@/stores/workspace'
 import type { GroupMode, ViewFilter } from '@/features/repos/repoListTypes'
 
@@ -25,6 +29,7 @@ const emit = defineEmits<{
 }>()
 
 const ws = useWorkspaceStore()
+const filterInput = ref<unknown>(null)
 
 const viewOptions: { value: ViewFilter; label: string; title: string }[] = [
   { value: 'all', label: 'All', title: 'Show all changed and queued files' },
@@ -37,27 +42,31 @@ const groupValue = computed({
   get: () => props.groupMode,
   set: (value) => emit('update:groupMode', value),
 })
+
+registerShortcutTarget('sc-filter', () => filterInput.value)
 </script>
 
 <template>
-  <div class="space-y-1.5">
+  <div class="flex flex-col gap-1.5">
     <div class="flex items-center gap-1.5">
-      <input
-        :value="filter"
+      <Input
+        ref="filterInput"
+        :model-value="filter"
         data-sc-filter
         type="text"
         placeholder="Filter files  ( / )"
-        class="min-w-0 flex-1 rounded-md border border-border bg-background px-2 py-1 text-xs outline-none focus-visible:ring-1 focus-visible:ring-ring"
-        @input="emit('update:filter', ($event.target as HTMLInputElement).value)"
+        class="h-6 flex-1 text-xs!"
+        @update:model-value="emit('update:filter', String($event))"
         @keydown.escape="emit('update:filter', '')"
       />
-      <button
-        class="flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
+      <Button
+        size="icon-xs"
+        variant="ghost"
         title="Open folders"
         @click="ws.addFolders()"
       >
-        <LucideFolderPlus class="size-3.5" aria-hidden="true" />
-      </button>
+        <LucideFolderPlus aria-hidden="true" />
+      </Button>
     </div>
     <div class="flex flex-wrap items-center gap-1">
       <button
@@ -82,9 +91,11 @@ const groupValue = computed({
           <SelectValue />
         </SelectTrigger>
         <SelectContent class="min-w-28">
-          <SelectItem value="status" class="text-xs">Status</SelectItem>
-          <SelectItem value="folder" class="text-xs">Folder</SelectItem>
-          <SelectItem value="extension" class="text-xs">Extension</SelectItem>
+          <SelectGroup>
+            <SelectItem value="status" class="text-xs">Status</SelectItem>
+            <SelectItem value="folder" class="text-xs">Folder</SelectItem>
+            <SelectItem value="extension" class="text-xs">Extension</SelectItem>
+          </SelectGroup>
         </SelectContent>
       </Select>
     </div>

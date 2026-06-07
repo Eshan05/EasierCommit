@@ -16,6 +16,7 @@ import type { ContributionDay } from '@/types/contributions'
 
 import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { registerShortcutTarget } from '@/features/shortcuts/focusRegistry'
 
 const CELL = 12 // px
 const GAP = 3 // px
@@ -134,6 +135,13 @@ const levelLegend = computed(() => {
 type Cell = { ci: number; wd: number }
 const focused = ref<Cell | null>(null)
 const dayAt = (ci: number, wd: number) => columns.value[ci]?.[wd] ?? null
+const cellElements = new Map<string, HTMLElement>()
+const cellKey = (ci: number, wd: number) => `${ci}-${wd}`
+
+function setCellElement(key: string, el: unknown) {
+  if (el instanceof HTMLElement) cellElements.set(key, el)
+  else cellElements.delete(key)
+}
 
 const firstCell = computed<Cell | null>(() => {
   for (let ci = 0; ci < columns.value.length; ci++)
@@ -151,6 +159,11 @@ const activeCell = computed(() => focused.value ?? selectedCell.value ?? firstCe
 const isActive = (ci: number, wd: number) =>
   activeCell.value?.ci === ci && activeCell.value?.wd === wd
 
+registerShortcutTarget('heatmap', () => {
+  const cell = activeCell.value
+  return cell ? cellElements.get(cellKey(cell.ci, cell.wd)) : null
+})
+
 // Step in a direction, skipping empty cells.
 function step(ci: number, wd: number, dci: number, dwd: number): Cell | null {
   let c = ci + dci
@@ -165,7 +178,7 @@ function step(ci: number, wd: number, dci: number, dwd: number): Cell | null {
 function focusCell(t: Cell) {
   focused.value = t
   nextTick(() => {
-    document.querySelector<HTMLElement>(`[data-cell="${t.ci}-${t.wd}"]`)?.focus()
+    cellElements.get(cellKey(t.ci, t.wd))?.focus()
   })
 }
 // Crossing the left/right edge jumps to the adjacent year and lands on the
@@ -236,7 +249,7 @@ function tooltip(day: ContributionDay): string {
   const n = day.count === 1 ? '1 contribution' : `${day.count} contributions`
   const [year, month, date] = day.date.split('-').map(Number)
   const dateObj = new Date(year, month - 1, date)
-  const weekday = new Intl.DateTimeFormat('en-US', { weekday: 'short' }).format(dateObj)
+  // const weekday = new Intl.DateTimeFormat('en-US', { weekday: 'short' }).format(dateObj) MIGHT REQUIRE LATER, DO NOT DELETE
   const monthName = new Intl.DateTimeFormat('en-US', { month: 'long' }).format(dateObj)
   const suffix = (() => {
     const v = date % 100
@@ -333,7 +346,8 @@ function tooltip(day: ContributionDay): string {
                   <TooltipTrigger as-child>
                     <button
                       type="button"
-                      :data-cell="`${ci}-${wd}`"
+                      :ref="(el) => setCellElement(cellKey(ci, wd), el)"
+                      :data-cell="cellKey(ci, wd)"
                       :tabindex="isActive(ci, wd) ? 0 : -1"
                       class="rounded-[2px] outline-none transition-shadow focus-visible:ring-1 focus-visible:ring-foreground"
                       :class="day.date === selectedDate ? 'ring-1 ring-foreground' : ''"

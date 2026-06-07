@@ -1,10 +1,29 @@
 <script setup lang="ts">
 import type { HTMLAttributes } from "vue"
+import { provide, ref } from "vue"
 import { cn } from "@/lib/utils"
+import { inputGroupContextKey } from "./context"
 
 const props = defineProps<{
   class?: HTMLAttributes["class"]
 }>()
+
+const control = ref<HTMLElement | null>(null)
+
+function asElement(target: unknown): HTMLElement | null {
+  if (target instanceof HTMLElement) return target
+  const maybeElement = (target as { $el?: unknown } | null)?.$el
+  return maybeElement instanceof HTMLElement ? maybeElement : null
+}
+
+provide(inputGroupContextKey, {
+  setControl(target) {
+    control.value = asElement(target)
+  },
+  focusControl() {
+    control.value?.focus()
+  },
+})
 </script>
 <template>
   <div

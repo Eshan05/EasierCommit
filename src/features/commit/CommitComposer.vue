@@ -33,6 +33,7 @@ import {
 } from '@/components/ui/input-group'
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { registerShortcutTarget } from '@/features/shortcuts/focusRegistry'
 import AdvancedCalendar from '@/components/derived/advanced-calendar/AdvanvedCalendar.vue'
 
 const ws = useWorkspaceStore()
@@ -44,6 +45,9 @@ const qc = useQueryClient()
 const committing = ref(false)
 const result = ref<string | null>(null)
 const pushAfterCommit = ref(true)
+const messageInput = ref<unknown>(null)
+
+registerShortcutTarget('composer', () => messageInput.value)
 
 const hasDraft = computed(() => currentRepos().length > 0 && composer.message.trim().length > 0)
 const canCommit = computed(() => !committing.value && hasDraft.value)
@@ -410,6 +414,7 @@ function onMsgKey(e: KeyboardEvent) {
 
       <label class="block text-xs text-muted-foreground">Message</label>
       <Textarea
+        ref="messageInput"
         v-model="composer.message"
         rows="3"
         placeholder="Commit message  (Ctrl+Enter commit, Ctrl+Shift+Enter queue)"

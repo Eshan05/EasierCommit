@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive, ref, toRef, watch } from 'vue'
+import { computed, onBeforeUnmount, reactive, ref, toRef, watch } from 'vue'
 import { useVirtualizer } from '@tanstack/vue-virtual'
 import {
   HoverCardContent,
@@ -25,7 +25,8 @@ import {
 } from './commitGraphFormat'
 import { commitDetails, openExternal } from '@/lib/tauri'
 import { useAuthStore } from '@/stores/auth'
-import type { Commit, CommitDetails } from '@/types/commit'
+import { registerShortcutTarget } from '@/features/shortcuts/focusRegistry'
+import type { Commit, CommitDetails, FileChange } from '@/types/commit'
 import FileIcon from '@/features/icons/FileIcon.vue'
 
 const props = defineProps<{ repo: string; remoteUrl?: string | null }>()
@@ -125,6 +126,8 @@ const edges = computed(() => {
 
 // ── Virtualized rows + infinite fetch ──
 const scrollEl = ref<HTMLElement | null>(null)
+registerShortcutTarget('graph', () => scrollEl.value)
+
 const virtualizer = useVirtualizer(
   computed(() => ({
     count: commits.value.length,
@@ -229,13 +232,69 @@ function isExternalCommit(c: Commit): boolean {
   return !!auth.user && !isMe(c)
 }
 
+interface FileRowView extends FileChange {
+  pathParts: ReturnType<typeof splitPath>
+}
+
+interface CommitRowView {
+  index: number
+  commit: Commit
+  detail: CommitDetails | null
+  files: FileRowView[]
+  refs: ReturnType<typeof groupedRefs>
+  color: string
+  offset: number
+  indent: number
+  expanded: boolean
+  focused: boolean
+  mine: boolean
+  subjectStyle: ReturnType<typeof subjectTextStyle>
+}
+
+const visibleRows = computed<CommitRowView[]>(() => {
+  const rows: CommitRowView[] = []
+
+  for (const vrow of virtualRows.value) {
+    const commit = commits.value[vrow.index]
+    if (!commit) continue
+
+    const color = nodeColor(vrow.index)
+    const detail = details.get(commit.hash) ?? null
+
+    rows.push({
+      index: vrow.index,
+      commit,
+      detail,
+      files: detail?.files.map((file) => ({ ...file, pathParts: splitPath(file.path) })) ?? [],
+      refs: groupedRefs(commit.refs),
+      color,
+      offset: offsets.value[vrow.index] ?? 0,
+      indent: rowIndent(vrow.index),
+      expanded: expanded.has(commit.hash),
+      focused: focusedRow.value === vrow.index,
+      mine: isMe(commit),
+      subjectStyle: subjectTextStyle(color),
+    })
+  }
+
+  return rows
+})
+
 const copied = ref<string | null>(null)
+let copiedTimer: ReturnType<typeof setTimeout> | null = null
+
+onBeforeUnmount(() => {
+  if (copiedTimer) window.clearTimeout(copiedTimer)
+})
+
 async function copyHash(hash: string) {
   try {
     await navigator.clipboard?.writeText(hash)
     copied.value = hash
-    setTimeout(() => {
+    if (copiedTimer) window.clearTimeout(copiedTimer)
+    copiedTimer = window.setTimeout(() => {
       if (copied.value === hash) copied.value = null
+      copiedTimer = null
     }, 1200)
   } catch {
     /* clipboard unavailable */
@@ -304,35 +363,35 @@ function openCommit(hash: string) {
         </svg>
         <!-- Virtualized rows (commit + optional expanded file list) -->
         <div
-          v-for="vrow in virtualRows"
-          :key="vrow.index"
+          v-for="row in visibleRows"
+          :key="row.index"
           class="absolute left-0 right-0 px-1"
-          :style="{ transform: `translateY(${offsets[vrow.index]}px)` }">
+          :style="{ transform: `translateY(${row.offset}px)` }">
           <HoverCardRoot
             :open-delay="180"
             :close-delay="80"
-            :open="openRow === vrow.index"
-            @update:open="(o) => setHover(vrow.index, o)">
+            :open="openRow === row.index"
+            @update:open="(o) => setHover(row.index, o)">
             <HoverCardTrigger as-child>
               <div
-                :id="`commit-row-${vrow.index}`"
+                :id="`commit-row-${row.index}`"
                 role="option"
-                :aria-selected="focusedRow === vrow.index"
+                :aria-selected="row.focused"
                 class="flex cursor-pointer items-center hover:bg-accent/40 rounded-md outline-none"
                 :class="[
-                  expanded.has(commits[vrow.index].hash) ? 'bg-accent/50' : '',
-                  focusedRow === vrow.index ? 'ring-1 ring-inset ring-primary/30' : '',
+                  row.expanded ? 'bg-accent/50' : '',
+                  row.focused ? 'ring-1 ring-inset ring-primary/30' : '',
                 ]"
-                :style="{ height: `${ROW_H}px`, paddingLeft: `${rowIndent(vrow.index)}px` }"
-                @click="onRowClick(vrow.index)"
-                @pointerenter="ensureDetails(commits[vrow.index].hash)">
+                :style="{ height: `${ROW_H}px`, paddingLeft: `${row.indent}px` }"
+                @click="onRowClick(row.index)"
+                @pointerenter="ensureDetails(row.commit.hash)">
                 <div class="flex min-w-0 flex-1 items-center gap-1.5 pr-3">
                   <span
-                    v-for="b in groupedRefs(commits[vrow.index].refs)"
+                    v-for="b in row.refs"
                     :key="b.key"
                     class="group/badge inline-flex shrink-0 items-stretch overflow-hidden rounded border bg-card text-tiny font-semibold leading-3.5"
-                    :style="{ borderColor: nodeColor(vrow.index) }">
-                    <span class="flex items-center px-0.5" :style="{ backgroundColor: nodeColor(vrow.index) }">
+                    :style="{ borderColor: row.color }">
+                    <span class="flex items-center px-0.5" :style="{ backgroundColor: row.color }">
                       <Icon :icon="refIcon(b.kind)" class="size-3 text-card" />
                     </span>
                     <!-- Collapses to icon-only when the panel is narrow; hover re-expands. -->
@@ -349,14 +408,14 @@ function openCommit(hash: string) {
                   </span>
                   <span
                     class="truncate text-xs"
-                    :style="subjectTextStyle(nodeColor(vrow.index))">
-                    {{ commits[vrow.index].subject }}
+                    :style="row.subjectStyle">
+                    {{ row.commit.subject }}
                   </span>
                 </div>
                 <div class="flex shrink-0 items-center gap-2.5 pr-3 text-tiny text-muted-foreground">
                   <span>
-                    {{ rel(commits[vrow.index].timestamp) }}
-                    <span class="opacity-50 tabular-nums">({{ relSuffix(commits[vrow.index].timestamp) }})</span>
+                    {{ rel(row.commit.timestamp) }}
+                    <span class="opacity-50 tabular-nums">({{ relSuffix(row.commit.timestamp) }})</span>
                   </span>
                 </div>
               </div>
@@ -371,41 +430,41 @@ function openCommit(hash: string) {
                 <!-- author + date -->
                 <div class="flex items-center gap-2">
                   <img
-                    v-if="isMe(commits[vrow.index]) && auth.user"
+                    v-if="row.mine && auth.user"
                     :src="auth.user.avatarUrl"
-                    :alt="commits[vrow.index].author"
+                    :alt="row.commit.author"
                     class="h-5 w-5 rounded-full" />
                   <span
                     v-else
                     class="flex h-5 w-5 items-center justify-center rounded-full bg-primary/20 text-[9px] font-semibold text-primary">
-                    {{ initials(commits[vrow.index].author) }}
+                    {{ initials(row.commit.author) }}
                   </span>
                   <span class="text-sm font-semibold text-primary">
-                    {{ commits[vrow.index].author }}
+                    {{ row.commit.author }}
                   </span>
                   <span class="ml-auto flex items-center gap-1 text-[11px] text-muted-foreground">
                     <svg viewBox="0 0 16 16" class="h-3 w-3 fill-current" aria-hidden="true">
                       <path
                         d="M8 1.5a6.5 6.5 0 100 13 6.5 6.5 0 000-13zM8 3a.75.75 0 01.75.75V8l2.5 1.5a.75.75 0 11-.75 1.3l-2.87-1.72A.75.75 0 017.25 8.4V3.75A.75.75 0 018 3z" />
                     </svg>
-                    {{ rel(commits[vrow.index].timestamp) }} ago </span>
+                    {{ rel(row.commit.timestamp) }} ago </span>
                 </div>
                 <p class="mt-1 text-[11px] text-muted-foreground">
-                  {{ absDate(commits[vrow.index].timestamp) }}
+                  {{ absDate(row.commit.timestamp) }}
                 </p>
                 <!-- subject -->
                 <p class="mt-2 text-sm font-medium leading-snug">
-                  {{ commits[vrow.index].subject }}
+                  {{ row.commit.subject }}
                 </p>
                 <!-- numstat summary -->
                 <p class="mt-2 text-xs">
-                  <template v-if="details.get(commits[vrow.index].hash)">
+                  <template v-if="row.detail">
                     <span class="text-foreground">
-                      {{ details.get(commits[vrow.index].hash)!.filesChanged }}
+                      {{ row.detail.filesChanged }}
                       <FileIcon name="file" :size="12" class=" inline-block mr-1 align-[-0.125em]" />
                     </span>
-                    <span class="text-[#73c991] mr-0.5">{{ details.get(commits[vrow.index].hash)!.additions }}
-                      +</span><span class="text-[#c74e39]">{{ details.get(commits[vrow.index].hash)!.deletions }}
+                    <span class="text-[#73c991] mr-0.5">{{ row.detail.additions }}
+                      +</span><span class="text-[#c74e39]">{{ row.detail.deletions }}
                       −</span>
                   </template>
                   <span v-else class="text-muted-foreground">Loading changes…</span>
@@ -415,20 +474,20 @@ function openCommit(hash: string) {
                   <button
                     class="flex items-center gap-1 font-mono text-muted-foreground hover:text-foreground"
                     title="Copy full hash"
-                    @click="copyHash(commits[vrow.index].hash)">
+                    @click="copyHash(row.commit.hash)">
                     <svg viewBox="0 0 16 16" class="size-2.5 fill-current" aria-hidden="true">
                       <path
                         d="M2 2.75A1.75 1.75 0 013.75 1h6.5A1.75 1.75 0 0112 2.75v1h-1.5v-1a.25.25 0 00-.25-.25h-6.5a.25.25 0 00-.25.25v8.5c0 .14.11.25.25.25h1v1.5h-1A1.75 1.75 0 012 11.25z" />
                       <path
                         d="M5.75 5A1.75 1.75 0 004 6.75v6.5c0 .97.78 1.75 1.75 1.75h6.5A1.75 1.75 0 0014 13.25v-6.5A1.75 1.75 0 0012.25 5zm-.25 1.75a.25.25 0 01.25-.25h6.5a.25.25 0 01.25.25v6.5a.25.25 0 01-.25.25h-6.5a.25.25 0 01-.25-.25z" />
                     </svg>
-                    {{ commits[vrow.index].short }}
-                    <span v-if="copied === commits[vrow.index].hash" class="text-[#73c991]">copied</span>
+                    {{ row.commit.short }}
+                    <span v-if="copied === row.commit.hash" class="text-[#73c991]">copied</span>
                   </button>
                   <button
                     v-if="props.remoteUrl"
                     class="flex items-center gap-1 text-sky-400 hover:underline"
-                    @click="openCommit(commits[vrow.index].hash)">
+                    @click="openCommit(row.commit.hash)">
                     <svg viewBox="0 0 16 16" class="size-2.5 fill-current" aria-hidden="true">
                       <path
                         d="M8 0C3.58 0 0 3.58 0 8a8 8 0 005.47 7.59c.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.5 7.5 0 014 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8 8 0 0016 8c0-4.42-3.58-8-8-8z" />
@@ -439,28 +498,28 @@ function openCommit(hash: string) {
           </HoverCardRoot>
           <!-- Expanded file list -->
           <div
-            v-if="expanded.has(commits[vrow.index].hash)"
+            v-if="row.expanded"
             class="pb-2"
-            :style="{ paddingLeft: `${rowIndent(vrow.index)}px` }">
+            :style="{ paddingLeft: `${row.indent}px` }">
             <p
-              v-if="!details.get(commits[vrow.index].hash)"
+              v-if="!row.detail"
               class="flex items-center text-[12px] text-muted-foreground"
               :style="{ height: `${FILE_ROW_H}px` }"> Loading changes… </p>
             <p
-              v-else-if="details.get(commits[vrow.index].hash)!.files.length === 0"
+              v-else-if="row.files.length === 0"
               class="flex items-center text-[12px] text-muted-foreground"
               :style="{ height: `${FILE_ROW_H}px` }"> No file changes (merge commit). </p>
             <ul v-else>
               <li
-                v-for="f in details.get(commits[vrow.index].hash)!.files"
+                v-for="f in row.files"
                 :key="f.path"
                 class="flex items-center gap-2 pr-3 hover:bg-accent/30"
                 :style="{ height: `${FILE_ROW_H}px` }"
                 :title="f.origPath ? `${f.origPath} → ${f.path}` : f.path">
                 <FileIcon :path="f.path" :size="14" />
-                <span class="shrink-0 truncate text-[12px]">{{ splitPath(f.path).name }}</span>
+                <span class="shrink-0 truncate text-[12px]">{{ f.pathParts.name }}</span>
                 <span class="min-w-0 flex-1 truncate text-[10px] text-muted-foreground/70">
-                  {{ splitPath(f.path).dir }}
+                  {{ f.pathParts.dir }}
                 </span>
                 <span v-if="!f.binary" class="shrink-0 font-mono text-[10px]">
                   <span v-if="f.additions" class="text-[#73c991]">+{{ f.additions }}</span>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import {
   HoverCardContent,
   HoverCardPortal,
@@ -39,6 +39,7 @@ import {
   ContextMenuSeparator,
   ContextMenuTrigger,
 } from '@/components/ui/context-menu'
+import { registerShortcutTarget } from '@/features/shortcuts/focusRegistry'
 import { openNativePath, revealNativePath } from '@/lib/tauri'
 
 const ws = useWorkspaceStore()
@@ -113,10 +114,36 @@ const absTime = (ms: number) => dfAbs.format(new Date(ms))
 
 const fileKey = (repoPath: string, path: string) => `${repoPath}\n${path}`
 const focusedKey = ref<string | null>(null)
-let anchorEl: HTMLElement | null = null
+let anchorKey: string | null = null
 let shiftKeys = new Set<string>()
+const rowElements = new Map<string, HTMLElement>()
+const repoTriggerElements = new Map<string, HTMLElement>()
 
-const rowEls = () => Array.from(document.querySelectorAll<HTMLElement>('[data-file-row]'))
+function setElementRef(elements: Map<string, HTMLElement>, key: string, el: unknown) {
+  if (el instanceof HTMLElement) elements.set(key, el)
+  else elements.delete(key)
+}
+
+function visibleRowKeys(): string[] {
+  return repoViews.value.flatMap((view) => view.groups.flatMap((group) => group.items.map((row) => row.key)))
+}
+
+function focusRowKey(key: string) {
+  focusedKey.value = key
+  nextTick(() => rowElements.get(key)?.focus())
+}
+
+registerShortcutTarget('sc', () => {
+  if (focusedKey.value) {
+    const focused = rowElements.get(focusedKey.value)
+    if (focused) return focused
+  }
+
+  const firstRowKey = visibleRowKeys()[0]
+  if (firstRowKey) return rowElements.get(firstRowKey) ?? null
+
+  return repoTriggerElements.values().next().value ?? null
+})
 
 function isSelected(repoPath: string, path: string): boolean {
   const repo = ws.repos.find((r) => r.path === repoPath)
@@ -144,24 +171,19 @@ function queueFileChanged(current: ChangeEntry, file: QueueFile): boolean {
     current.worktreeStatus !== file.worktreeStatus
   )
 }
-function queuedChanged(repoPath: string, ch: ChangeEntry): boolean {
-  return queuedEntries(repoPath, ch.path).some((entry) => queueFileChanged(ch, entry.file))
-}
-
-function applyShiftRange(a: HTMLElement, b: HTMLElement) {
-  const rows = rowEls()
-  let ia = rows.indexOf(a)
-  let ib = rows.indexOf(b)
+function applyShiftRange(aKey: string, bKey: string) {
+  const rows = visibleRowKeys()
+  let ia = rows.indexOf(aKey)
+  let ib = rows.indexOf(bKey)
   if (ia < 0 || ib < 0) return
   if (ia > ib) [ia, ib] = [ib, ia]
 
   const inRange = new Set<string>()
   for (let i = ia; i <= ib; i++) {
-    const repoPath = rows[i].dataset.repo!
-    const path = rows[i].dataset.path!
-    if (isQueued(repoPath, path)) continue
-    inRange.add(fileKey(repoPath, path))
-    if (!isSelected(repoPath, path)) ws.toggleFile(repoPath, path)
+    const row = fileRowsByKey.value.get(rows[i])
+    if (!row || row.queued) continue
+    inRange.add(row.key)
+    if (!row.selected) ws.toggleFile(row.repo.path, row.ch.path)
   }
   for (const key of shiftKeys) {
     if (inRange.has(key)) continue
@@ -173,41 +195,39 @@ function applyShiftRange(a: HTMLElement, b: HTMLElement) {
   shiftKeys = inRange
 }
 
-function startGesture(el: HTMLElement) {
-  anchorEl = el
+function startGesture(key: string) {
+  anchorKey = key
   shiftKeys = new Set()
 }
 
-function onFileClick(e: MouseEvent, repoPath: string, path: string) {
-  if (isQueued(repoPath, path)) return
-  focusedKey.value = fileKey(repoPath, path)
-  startGesture(e.currentTarget as HTMLElement)
-  ws.toggleFile(repoPath, path)
+function onFileClick(row: FileRowView) {
+  if (row.queued) return
+  focusedKey.value = row.key
+  startGesture(row.key)
+  ws.toggleFile(row.repo.path, row.ch.path)
 }
 
-function onFileKey(e: KeyboardEvent, repoPath: string, path: string) {
-  const el = e.currentTarget as HTMLElement
+function onFileKey(e: KeyboardEvent, row: FileRowView) {
   if (e.key === ' ' || e.key === 'Enter') {
     e.preventDefault()
-    if (isQueued(repoPath, path)) return
-    ws.toggleFile(repoPath, path)
+    if (row.queued) return
+    ws.toggleFile(row.repo.path, row.ch.path)
     return
   }
   if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
   e.preventDefault()
-  const rows = rowEls()
-  const idx = rows.indexOf(el)
+  const rows = visibleRowKeys()
+  const idx = rows.indexOf(row.key)
   if (idx < 0) return
   const next = e.key === 'ArrowDown' ? Math.min(rows.length - 1, idx + 1) : Math.max(0, idx - 1)
-  const target = rows[next]
+  const targetKey = rows[next]
   if (e.shiftKey) {
-    if (!anchorEl) startGesture(el)
-    applyShiftRange(anchorEl!, target)
+    if (!anchorKey) startGesture(row.key)
+    applyShiftRange(anchorKey!, targetKey)
   } else {
-    startGesture(target)
+    startGesture(targetKey)
   }
-  focusedKey.value = fileKey(target.dataset.repo!, target.dataset.path!)
-  target.focus()
+  focusRowKey(targetKey)
 }
 
 function emailMismatch(repo: WorkspaceRepo): boolean {
@@ -248,6 +268,36 @@ function statusBadge(ch: ChangeEntry): { letter: string; class: string; title: s
   }
 }
 
+interface FileRowMetric {
+  kind: 'modified' | 'loc' | 'changes'
+  title: string
+  text?: string
+}
+
+interface FileRowView {
+  key: string
+  repo: WorkspaceRepo
+  ch: ChangeEntry
+  pathParts: ReturnType<typeof splitPath>
+  status: ReturnType<typeof statusBadge>
+  selected: boolean
+  queued: boolean
+  queuedEntries: ReturnType<typeof queuedEntries>
+  queuedChanged: boolean
+  metric: FileRowMetric | null
+}
+
+interface RepoGroupView {
+  id: string
+  label: string
+  items: FileRowView[]
+}
+
+interface RepoListView {
+  repo: WorkspaceRepo
+  groups: RepoGroupView[]
+}
+
 function matchesView(repo: WorkspaceRepo, ch: ChangeEntry): boolean {
   if (viewFilter.value === 'all') return true
   if (viewFilter.value === 'selected') return repo.selected.includes(ch.path)
@@ -266,20 +316,55 @@ function visibleChanges(repo: WorkspaceRepo): ChangeEntry[] {
     .sort(compareBy)
 }
 
-function pushGroup(out: { id: string; label: string; items: ChangeEntry[] }[], id: string, label: string, items: ChangeEntry[]) {
-  if (items.length) out.push({ id, label, items })
+function queuedChangedFromEntries(ch: ChangeEntry, entries: ReturnType<typeof queuedEntries>): boolean {
+  return entries.some((entry) => queueFileChanged(ch, entry.file))
 }
 
-function groupsOf(repo: WorkspaceRepo): { id: string; label: string; items: ChangeEntry[] }[] {
+function rowMetric(ch: ChangeEntry): FileRowMetric | null {
+  switch (rowMetricKey.value) {
+    case 'modified':
+      return ch.mtimeMs == null ? null : { kind: 'modified', title: 'Last edited', text: relTime(ch.mtimeMs) }
+    case 'loc':
+      return ch.loc == null ? null : { kind: 'loc', title: 'Total lines', text: `${ch.loc.toLocaleString()}L` }
+    case 'changes':
+      return { kind: 'changes', title: 'Lines changed' }
+    default:
+      return null
+  }
+}
+
+function fileRow(repo: WorkspaceRepo, ch: ChangeEntry): FileRowView {
+  const entries = queuedEntries(repo.path, ch.path)
+  const queued = isQueued(repo.path, ch.path)
+
+  return {
+    key: fileKey(repo.path, ch.path),
+    repo,
+    ch,
+    pathParts: splitPath(ch.path),
+    status: statusBadge(ch),
+    selected: repo.selected.includes(ch.path),
+    queued,
+    queuedEntries: entries,
+    queuedChanged: queuedChangedFromEntries(ch, entries),
+    metric: rowMetric(ch),
+  }
+}
+
+function pushGroup(out: RepoGroupView[], repo: WorkspaceRepo, id: string, label: string, items: ChangeEntry[]) {
+  if (items.length) out.push({ id, label, items: items.map((ch) => fileRow(repo, ch)) })
+}
+
+function groupsOf(repo: WorkspaceRepo): RepoGroupView[] {
   const changes = visibleChanges(repo)
-  const out: { id: string; label: string; items: ChangeEntry[] }[] = []
+  const out: RepoGroupView[] = []
 
   if (groupMode.value === 'status') {
     const queued = changes.filter((c) => isQueued(repo.path, c.path))
     const available = changes.filter((c) => !isQueued(repo.path, c.path))
-    pushGroup(out, 'queued', 'In Queue', queued)
-    pushGroup(out, 'staged', 'Staged Changes', available.filter((c) => c.staged && !c.untracked))
-    pushGroup(out, 'changes', 'Changes', available.filter((c) => !c.staged || c.untracked))
+    pushGroup(out, repo, 'queued', 'In Queue', queued)
+    pushGroup(out, repo, 'staged', 'Staged Changes', available.filter((c) => c.staged && !c.untracked))
+    pushGroup(out, repo, 'changes', 'Changes', available.filter((c) => !c.staged || c.untracked))
     return out
   }
 
@@ -291,10 +376,27 @@ function groupsOf(repo: WorkspaceRepo): { id: string; label: string; items: Chan
     map.set(key, [...(map.get(key) ?? []), ch])
   }
   for (const [label, items] of [...map.entries()].sort(([a], [b]) => a.localeCompare(b))) {
-    out.push({ id: label, label, items })
+    pushGroup(out, repo, label, label, items)
   }
   return out
 }
+
+const repoViews = computed<RepoListView[]>(() =>
+  ws.repos.map((repo) => ({
+    repo,
+    groups: groupsOf(repo),
+  })),
+)
+
+const fileRowsByKey = computed(() => {
+  const rows = new Map<string, FileRowView>()
+  for (const view of repoViews.value) {
+    for (const group of view.groups) {
+      for (const row of group.items) rows.set(row.key, row)
+    }
+  }
+  return rows
+})
 
 function selectRepo(repo: WorkspaceRepo) {
   ws.selectFiles(repo.path, availableChanges(repo).map((ch) => ch.path))
@@ -344,17 +446,16 @@ function removeFromQueue(repoPath: string, filePath: string) {
 }
 </script>
 <template>
-  <div class="space-y-3" @keydown="onSortShortcut">
+  <div class="flex flex-col gap-3" @keydown="onSortShortcut">
     <RepoListToolbar
       v-if="ws.repos.length"
       v-model:filter="filter"
       v-model:view-filter="viewFilter"
-      v-model:group-mode="groupMode"
-    />
+      v-model:group-mode="groupMode" />
     <p v-if="ws.repos.length === 0" class="text-sm text-muted-foreground"> No repositories open. Use “Open folders” to
       add one or more. </p>
     <div
-      v-for="repo in ws.repos"
+      v-for="{ repo, groups } in repoViews"
       :key="repo.path"
       class="overflow-hidden rounded-lg border bg-card transition-colors"
       :class="ws.activeRepoPath === repo.path ? 'border-primary/50 ring-1 ring-primary/40' : 'border-border'">
@@ -371,7 +472,10 @@ function removeFromQueue(repoPath: string, filePath: string) {
                 <path d="M5.7 13.7L5 13l5-5-5-5 .7-.7L11.4 8z" />
               </svg>
             </CollapsibleTrigger>
-            <button class="flex min-w-0 flex-1 items-center gap-2 text-left" :title="`Show ${repo.name}'s graph`"
+            <button
+              :ref="(el) => setElementRef(repoTriggerElements, repo.path, el)"
+              class="flex min-w-0 flex-1 items-center gap-2 text-left"
+              :title="`Show ${repo.name}'s graph`"
               @click="ws.setActive(repo.path)">
               <FileIcon name="folder-git" :size="16" />
               <span class="truncate text-sm font-medium">{{ repo.name }}</span>
@@ -414,10 +518,10 @@ function removeFromQueue(repoPath: string, filePath: string) {
               <p v-if="repo.info.changes.length === 0" class="px-3 py-1 text-xs text-muted-foreground">No changes to
                 commit.</p>
               <template v-else>
-                <p v-if="groupsOf(repo).length === 0" class="px-3 py-1 text-xs text-muted-foreground">No files match
-                  this view.</p>
+                <p v-if="groups.length === 0" class="px-3 py-1 text-xs text-muted-foreground">No files match this view.
+                </p>
                 <ScrollArea v-else class="max-h-64">
-                  <Collapsible v-for="g in groupsOf(repo)" :key="g.id" :default-open="true">
+                  <Collapsible v-for="g in groups" :key="g.id" :default-open="true">
                     <CollapsibleTrigger
                       class="group/grp flex w-full items-center gap-1 px-2 py-1 text-left text-[11px] font-semibold uppercase tracking-wide text-muted-foreground hover:text-foreground">
                       <svg viewBox="0 0 16 16"
@@ -431,49 +535,51 @@ function removeFromQueue(repoPath: string, filePath: string) {
                     </CollapsibleTrigger>
                     <CollapsibleContent>
                       <ul>
-                        <li v-for="ch in g.items" :key="ch.path">
+                        <li v-for="row in g.items" :key="row.key">
                           <ContextMenu>
                             <ContextMenuTrigger as-child>
                               <div
+                                :ref="(el) => setElementRef(rowElements, row.key, el)"
                                 data-file-row
-                                :data-repo="repo.path"
-                                :data-path="ch.path"
+                                :data-repo="row.repo.path"
+                                :data-path="row.ch.path"
                                 role="option"
-                                :aria-selected="repo.selected.includes(ch.path) || isQueued(repo.path, ch.path)"
-                                :tabindex="focusedKey === fileKey(repo.path, ch.path) ? 0 : -1"
+                                :aria-selected="row.selected || row.queued"
+                                :tabindex="focusedKey === row.key ? 0 : -1"
                                 class="flex h-[22px] cursor-pointer items-center gap-1.5 px-2 outline-none hover:bg-accent focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary/60"
                                 :class="[
-                                  repo.selected.includes(ch.path) ? 'bg-accent/60' : '',
-                                  isQueued(repo.path, ch.path) ? 'cursor-default bg-muted/25 text-muted-foreground' : '',
-                                  queuedChanged(repo.path, ch) ? 'text-amber-300' : '',
+                                  row.selected ? 'bg-accent/60' : '',
+                                  row.queued ? 'cursor-default bg-muted/25 text-muted-foreground' : '',
+                                  row.queuedChanged ? 'text-amber-300' : '',
                                 ]"
-                                @click="onFileClick($event, repo.path, ch.path)"
-                                @focus="focusedKey = fileKey(repo.path, ch.path)"
-                                @keydown="onFileKey($event, repo.path, ch.path)">
+                                @click="onFileClick(row)"
+                                @focus="focusedKey = row.key"
+                                @keydown="onFileKey($event, row)">
                                 <Checkbox
-                                  :model-value="repo.selected.includes(ch.path) || isQueued(repo.path, ch.path)"
-                                  :disabled="isQueued(repo.path, ch.path)"
+                                  :model-value="row.selected || row.queued"
+                                  :disabled="row.queued"
                                   class="pointer-events-none size-3.5 shrink-0" />
                                 <HoverCardRoot :open-delay="250" :close-delay="100">
                                   <HoverCardTrigger as-child>
                                     <span class="flex min-w-0 flex-1 items-center gap-1.5">
-                                      <FileIcon :path="ch.path" :size="14" />
+                                      <FileIcon :path="row.ch.path" :size="14" />
                                       <span
-                                        class="shrink-0 truncate text-[12px] text-foreground">{{ splitPath(ch.path).name }}</span>
+                                        class="shrink-0 truncate text-[12px] text-foreground">{{ row.pathParts.name }}</span>
                                       <span
-                                        class="min-w-0 flex-1 truncate text-[10px] text-muted-foreground/70">{{ splitPath(ch.path).dir }}</span>
-                                      <span v-if="rowMetricKey === 'modified' && ch.mtimeMs != null"
+                                        class="min-w-0 flex-1 truncate text-[10px] text-muted-foreground/70">{{ row.pathParts.dir }}</span>
+                                      <span v-if="row.metric?.kind === 'modified'"
                                         class="shrink-0 font-mono text-[10px] tabular-nums text-muted-foreground"
-                                        title="Last edited">{{ relTime(ch.mtimeMs) }}</span>
-                                      <span v-else-if="rowMetricKey === 'loc' && ch.loc != null"
+                                        :title="row.metric.title">{{ row.metric.text }}</span>
+                                      <span v-else-if="row.metric?.kind === 'loc'"
                                         class="shrink-0 font-mono text-[10px] tabular-nums text-muted-foreground"
-                                        title="Total lines">{{ ch.loc.toLocaleString() }}L</span>
-                                      <span v-else-if="rowMetricKey === 'changes'"
-                                        class="shrink-0 font-mono text-[10px] tabular-nums" title="Lines changed">
-                                        <span v-if="ch.additions" class="text-[#73c991]">+{{ ch.additions }}</span>
-                                        <span v-if="ch.deletions"
-                                          class="ml-0.5 text-[#c74e39]">−{{ ch.deletions }}</span>
-                                        <span v-if="!ch.additions && !ch.deletions"
+                                        :title="row.metric.title">{{ row.metric.text }}</span>
+                                      <span v-else-if="row.metric?.kind === 'changes'"
+                                        class="shrink-0 font-mono text-[10px] tabular-nums" :title="row.metric.title">
+                                        <span v-if="row.ch.additions"
+                                          class="text-[#73c991]">+{{ row.ch.additions }}</span>
+                                        <span v-if="row.ch.deletions"
+                                          class="ml-0.5 text-[#c74e39]">−{{ row.ch.deletions }}</span>
+                                        <span v-if="!row.ch.additions && !row.ch.deletions"
                                           class="text-muted-foreground/60">·</span>
                                       </span>
                                     </span>
@@ -482,93 +588,97 @@ function removeFromQueue(repoPath: string, filePath: string) {
                                     <HoverCardContent side="left" align="start" :side-offset="8" :collision-padding="12"
                                       class="z-50 w-72 rounded-lg border border-border bg-popover p-3 text-popover-foreground shadow-xl outline-hidden data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95">
                                       <div class="flex items-center gap-2">
-                                        <FileIcon :path="ch.path" :size="18" />
+                                        <FileIcon :path="row.ch.path" :size="18" />
                                         <span
-                                          class="min-w-0 flex-1 truncate text-sm font-medium">{{ splitPath(ch.path).name }}</span>
+                                          class="min-w-0 flex-1 truncate text-sm font-medium">{{ row.pathParts.name }}</span>
                                         <span class="shrink-0 text-[11px] font-semibold"
-                                          :class="statusBadge(ch).class">{{ statusBadge(ch).title }}</span>
+                                          :class="row.status.class">{{ row.status.title }}</span>
                                       </div>
-                                      <p class="mt-1 break-all text-[11px] text-muted-foreground">{{ ch.path }}</p>
-                                      <p v-if="ch.origPath"
+                                      <p class="mt-1 break-all text-[11px] text-muted-foreground">{{ row.ch.path }}</p>
+                                      <p v-if="row.ch.origPath"
                                         class="mt-0.5 break-all text-[11px] text-muted-foreground/70">renamed from
-                                        {{ ch.origPath }}</p>
-                                      <div v-if="isQueued(repo.path, ch.path)"
-                                        class="mt-2 space-y-1 rounded-md border border-[#6cb6ff]/30 bg-[#6cb6ff]/10 p-2 text-xs">
+                                        {{ row.ch.origPath }}</p>
+                                      <div v-if="row.queued"
+                                        class="mt-2 flex flex-col gap-1 rounded-md border border-[#6cb6ff]/30 bg-[#6cb6ff]/10 p-2 text-xs">
                                         <p class="font-medium text-[#6cb6ff]">In queue</p>
-                                        <div v-for="entry in queuedEntries(repo.path, ch.path)" :key="entry.item.id"
-                                          class="space-y-0.5">
+                                        <div v-for="entry in row.queuedEntries" :key="entry.item.id"
+                                          class="flex flex-col gap-0.5">
                                           <p class="truncate">{{ entry.item.message }}</p>
                                           <p class="text-tiny text-muted-foreground">{{ entry.item.date }} ·
                                             {{ entry.item.time }}</p>
-                                          <p v-if="queueFileChanged(ch, entry.file)" class="text-tiny text-amber-300">
-                                            Changed since queued</p>
+                                          <p v-if="queueFileChanged(row.ch, entry.file)"
+                                            class="text-tiny text-amber-300"> Changed since queued</p>
                                         </div>
                                       </div>
-                                      <div class="mt-2 space-y-1 border-t border-border pt-2 text-xs">
+                                      <div class="mt-2 flex flex-col gap-1 border-t border-border pt-2 text-xs">
                                         <div class="flex items-center justify-between">
                                           <span class="text-muted-foreground">Total lines</span>
                                           <span
-                                            class="font-mono tabular-nums">{{ ch.loc != null ? ch.loc.toLocaleString() : '—' }}</span>
+                                            class="font-mono tabular-nums">{{ row.ch.loc != null ? row.ch.loc.toLocaleString() : '—' }}</span>
                                         </div>
                                         <div class="flex items-center justify-between">
                                           <span class="text-muted-foreground">Changes</span>
                                           <span class="font-mono tabular-nums">
-                                            <span v-if="ch.additions" class="text-[#73c991]">+{{ ch.additions }}</span>
-                                            <span v-if="ch.deletions"
-                                              class="ml-1 text-[#c74e39]">−{{ ch.deletions }}</span>
-                                            <span v-if="!ch.additions && !ch.deletions"
+                                            <span v-if="row.ch.additions"
+                                              class="text-[#73c991]">+{{ row.ch.additions }}</span>
+                                            <span v-if="row.ch.deletions"
+                                              class="ml-1 text-[#c74e39]">−{{ row.ch.deletions }}</span>
+                                            <span v-if="!row.ch.additions && !row.ch.deletions"
                                               class="text-muted-foreground">—</span>
                                           </span>
                                         </div>
                                         <div class="flex items-center justify-between gap-3">
                                           <span class="shrink-0 text-muted-foreground">Last edited</span>
-                                          <span v-if="ch.mtimeMs != null" class="truncate text-right">
-                                            {{ relTime(ch.mtimeMs) }} ago <span class="text-muted-foreground/70">·
-                                              {{ absTime(ch.mtimeMs) }}</span>
+                                          <span v-if="row.ch.mtimeMs != null" class="truncate text-right">
+                                            {{ relTime(row.ch.mtimeMs) }} ago <span class="text-muted-foreground/70">·
+                                              {{ absTime(row.ch.mtimeMs) }}</span>
                                           </span>
                                           <span v-else class="text-muted-foreground">—</span>
                                         </div>
                                         <div class="flex items-center justify-between">
                                           <span class="text-muted-foreground">Staged</span>
-                                          <span>{{ ch.staged && !ch.untracked ? 'Yes' : 'No' }}</span>
+                                          <span>{{ row.ch.staged && !row.ch.untracked ? 'Yes' : 'No' }}</span>
                                         </div>
                                       </div>
                                     </HoverCardContent>
                                   </HoverCardPortal>
                                 </HoverCardRoot>
                                 <button
-                                  v-if="isQueued(repo.path, ch.path)"
+                                  v-if="row.queued"
                                   class="shrink-0 rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground"
                                   title="Remove from queue"
-                                  @click.stop="removeFromQueue(repo.path, ch.path)">
+                                  @click.stop="removeFromQueue(row.repo.path, row.ch.path)">
                                   <LucideTrash2 class="size-3" />
                                 </button>
                                 <span
                                   class="w-4 shrink-0 text-center font-mono text-[11px] font-semibold"
-                                  :class="isQueued(repo.path, ch.path) ? 'text-[#6cb6ff]' : statusBadge(ch).class"
-                                  :title="isQueued(repo.path, ch.path) ? 'In queue' : statusBadge(ch).title">
-                                  {{ isQueued(repo.path, ch.path) ? 'Q' : statusBadge(ch).letter }}
+                                  :class="row.queued ? 'text-[#6cb6ff]' : row.status.class"
+                                  :title="row.queued ? 'In queue' : row.status.title">
+                                  {{ row.queued ? 'Q' : row.status.letter }}
                                 </span>
                               </div>
                             </ContextMenuTrigger>
                             <ContextMenuContent class="min-w-36 p-0.5">
                               <ContextMenuLabel class="max-w-52 truncate px-1.5 py-0.5 text-tiny">
-                                {{ splitPath(ch.path).name }}
+                                {{ row.pathParts.name }}
                               </ContextMenuLabel>
                               <ContextMenuSeparator class="my-0.5" />
-                              <ContextMenuItem class="px-1.5 py-0.75 text-xs" @select="openFile(repo.path, ch.path)">
-                                <LucideExternalLink class="size-3.5" /> Open file
+                              <ContextMenuItem class="px-1.5 py-0.75 text-xs"
+                                @select="openFile(row.repo.path, row.ch.path)">
+                                <LucideExternalLink class="size-3" /> Open file
                               </ContextMenuItem>
-                              <ContextMenuItem class="px-1.5 py-0.75 text-xs" @select="revealFile(repo.path, ch.path)">
-                                <LucideFolderOpen class="size-3.5" /> Reveal in Explorer
+                              <ContextMenuItem class="px-1.5 py-0.75 text-xs"
+                                @select="revealFile(row.repo.path, row.ch.path)">
+                                <LucideFolderOpen class="size-3" /> Reveal in Explorer
                               </ContextMenuItem>
-                              <ContextMenuItem class="px-1.5 py-0.75 text-xs" @select="copyPath(repo.path, ch.path)">
-                                <LucideCopy class="size-3.5" /> Copy path
+                              <ContextMenuItem class="px-1.5 py-0.75 text-xs"
+                                @select="copyPath(row.repo.path, row.ch.path)">
+                                <LucideCopy class="size-3" /> Copy path
                               </ContextMenuItem>
-                              <template v-if="isQueued(repo.path, ch.path)">
+                              <template v-if="row.queued">
                                 <ContextMenuSeparator class="my-0.5" />
                                 <ContextMenuItem class="px-1.5 py-0.75 text-xs" variant="destructive"
-                                  @select="removeFromQueue(repo.path, ch.path)">
+                                  @select="removeFromQueue(row.repo.path, row.ch.path)">
                                   <LucideTrash2 class="size-3.5" /> Remove from queue
                                 </ContextMenuItem>
                               </template>

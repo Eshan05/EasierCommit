@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import type { HTMLAttributes } from "vue"
+import { inject } from "vue"
 import type { InputGroupVariants } from "."
 import { cn } from "@/lib/utils"
 import { inputGroupAddonVariants } from "."
+import { inputGroupContextKey } from "./context"
 
 const props = withDefaults(defineProps<{
   align?: InputGroupVariants["align"]
@@ -11,15 +13,14 @@ const props = withDefaults(defineProps<{
   align: "inline-start",
 })
 
+const inputGroup = inject(inputGroupContextKey, null)
+
 function handleInputGroupAddonClick(e: MouseEvent) {
-  const currentTarget = e.currentTarget as HTMLElement | null
   const target = e.target as HTMLElement | null
   if (target && target.closest("button")) {
     return
   }
-  if (currentTarget && currentTarget?.parentElement) {
-    currentTarget.parentElement?.querySelector("input")?.focus()
-  }
+  inputGroup?.focusControl()
 }
 </script>
 

@@ -1,24 +1,11 @@
 import { onBeforeUnmount, onMounted } from 'vue'
 
 import { useWorkspaceStore } from '@/stores/workspace'
+import { focusShortcutTarget } from './focusRegistry'
 
 interface GlobalShortcutOptions {
   openShortcuts: () => void
   openRepoPicker: () => void
-}
-
-const ENTRY: Record<string, string> = {
-  heatmap: '[data-cell][tabindex="0"], [data-cell]',
-  graph: '[data-graph-list]',
-  sc: '[data-file-row][tabindex="0"], [data-file-row], [data-repo-trigger]',
-  composer: 'textarea, input, button',
-}
-
-function focusRegion(name: string) {
-  const root = document.querySelector(`[data-kbd="${name}"]`)
-  if (!root) return
-  const el = root.querySelector<HTMLElement>(ENTRY[name])
-  el?.focus()
 }
 
 function isTyping(e: KeyboardEvent): boolean {
@@ -43,9 +30,9 @@ export function useGlobalShortcuts(options: GlobalShortcutOptions) {
     }
 
     if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && ['1', '2', '3', '4'].includes(e.key)) {
-      const map: Record<string, string> = { '1': 'heatmap', '2': 'graph', '3': 'sc', '4': 'composer' }
+      const map = { '1': 'heatmap', '2': 'graph', '3': 'sc', '4': 'composer' } as const
       e.preventDefault()
-      focusRegion(map[e.key])
+      focusShortcutTarget(map[e.key as keyof typeof map])
       return
     }
 
@@ -59,11 +46,7 @@ export function useGlobalShortcuts(options: GlobalShortcutOptions) {
     }
 
     if (e.key === '/' && !isTyping(e)) {
-      const filter = document.querySelector<HTMLElement>('[data-sc-filter]')
-      if (filter) {
-        e.preventDefault()
-        filter.focus()
-      }
+      if (focusShortcutTarget('sc-filter')) e.preventDefault()
     }
   }
 

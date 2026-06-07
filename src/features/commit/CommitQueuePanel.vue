@@ -63,6 +63,14 @@ function updateQueueDate(itemId: string, value: DateValue) {
   queue.update(itemId, { date: value.toString() })
 }
 
+function updateQueueMessage(itemId: string, value: string | number) {
+  queue.update(itemId, { message: String(value) })
+}
+
+function updateQueueTime(itemId: string, value: string | number) {
+  queue.update(itemId, { time: String(value) })
+}
+
 function moveQueueItem(id: string, delta: number) {
   const index = queue.items.findIndex((item) => item.id === id)
   if (index < 0) return
@@ -84,7 +92,7 @@ function removeQueuedFile(itemId: string, repoPath: string, filePath: string) {
 </script>
 
 <template>
-  <div v-if="queue.items.length" class="mt-2 space-y-2 rounded-md p-1">
+  <div v-if="queue.items.length" class="mt-2 flex flex-col gap-2 rounded-md p-1">
     <div class="flex items-center justify-between">
       <span class="text-tiny flex items-center gap-1 font-medium text-muted-foreground">
         Queue · {{ queue.totalCommits }}
@@ -95,7 +103,7 @@ function removeQueuedFile(itemId: string, repoPath: string, filePath: string) {
       </button>
     </div>
     <ScrollArea class="max-h-72">
-      <ul class="space-y-1">
+      <ul class="flex flex-col gap-1">
         <li
           v-for="(item, index) in queue.items"
           :key="item.id"
@@ -109,10 +117,15 @@ function removeQueuedFile(itemId: string, repoPath: string, filePath: string) {
         >
           <div class="flex items-start gap-1.5">
             <LucideGripVertical class="mt-1 size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-            <div class="min-w-0 flex-1 space-y-1.5">
+            <div class="min-w-0 flex-1 flex flex-col gap-1.5">
               <template v-if="editingQueueId === item.id">
                 <InputGroup class="h-6">
-                  <InputGroupInput v-model="item.message" class="text-xs!" placeholder="Message" />
+                  <InputGroupInput
+                    :model-value="item.message"
+                    class="text-xs!"
+                    placeholder="Message"
+                    @update:model-value="updateQueueMessage(item.id, $event)"
+                  />
                 </InputGroup>
                 <div class="grid grid-cols-2 gap-1">
                   <Popover>
@@ -130,11 +143,17 @@ function removeQueuedFile(itemId: string, repoPath: string, filePath: string) {
                     </PopoverContent>
                   </Popover>
                   <InputGroup class="h-6">
-                    <InputGroupInput v-model="item.time" class="text-xs!" type="time" step="1" />
+                    <InputGroupInput
+                      :model-value="item.time"
+                      class="text-xs!"
+                      type="time"
+                      step="1"
+                      @update:model-value="updateQueueTime(item.id, $event)"
+                    />
                   </InputGroup>
                 </div>
               </template>
-              <div v-else class="min-w-0 space-y-0.5">
+              <div v-else class="flex min-w-0 flex-col gap-0.5">
                 <p class="truncate text-xs font-medium" :title="item.message">{{ item.message }}</p>
                 <p class="flex items-center gap-1 text-tiny text-muted-foreground">
                   <LucideCalendar class="size-3" />
@@ -148,8 +167,8 @@ function removeQueuedFile(itemId: string, repoPath: string, filePath: string) {
                   </span>
                 </p>
               </div>
-              <div class="space-y-1">
-                <div v-for="repo in item.repos" :key="repo.path" class="space-y-0.5">
+              <div class="flex flex-col gap-1">
+                <div v-for="repo in item.repos" :key="repo.path" class="flex flex-col gap-0.5">
                   <p class="flex min-w-0 items-center gap-1 text-tiny text-muted-foreground">
                     <FileIcon name="folder-git" :size="11" />
                     <span class="truncate">{{ repo.name }}</span>

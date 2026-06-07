@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Loader2 as Loader2Icon } from '@lucide/vue'
 import { useAuthStore } from '@/stores/auth'
 import { openExternal } from '@/lib/tauri'
 
@@ -67,9 +68,7 @@ async function copyCode() {
             Open {{ auth.device.verificationUri }}
           </button>
           <div class="mt-6 flex items-center justify-center gap-2 text-sm text-muted-foreground">
-            <span
-              class="h-3 w-3 animate-spin rounded-full border-2 border-muted-foreground border-t-transparent"
-            />
+            <Loader2Icon class="size-3 animate-spin" aria-hidden="true" />
             Waiting for authorization…
           </div>
         </div>

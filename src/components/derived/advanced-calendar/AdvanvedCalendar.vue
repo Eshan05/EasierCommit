@@ -42,9 +42,16 @@ const isCurrentYear = (year: number) => {
 };
 
 const collapsibleOpen = ref(false);
+const yearElements = new Map<number, HTMLElement>();
+
+function setYearElement(year: number, el: unknown) {
+  const element = el instanceof HTMLElement ? el : (el as { $el?: unknown } | null)?.$el;
+  if (element instanceof HTMLElement) yearElements.set(year, element);
+  else yearElements.delete(year);
+}
 
 const scrollToCurrentYear = () => {
-  const currentYearElement = document.querySelector(`[data-year="${modelValue.value.year}"]`);
+  const currentYearElement = yearElements.get(modelValue.value.year);
 
   if (currentYearElement) {
     currentYearElement.scrollIntoView({
@@ -92,6 +99,7 @@ const selectMonth = (year: number, month: number) => {
               <Collapsible
                 v-for="year in years"
                 :key="year"
+                :ref="(el) => setYearElement(year, el)"
                 class="border-t px-2 py-1.5"
                 :defaultOpen="isCurrentYear(year)"
                 :data-year="year">

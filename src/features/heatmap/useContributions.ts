@@ -1,4 +1,4 @@
-import type { Ref } from 'vue'
+import { computed, type Ref } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
 
 import { contributionCalendar } from '@/lib/tauri'
@@ -10,7 +10,7 @@ import { contributionCalendar } from '@/lib/tauri'
  */
 export function useContributions(year: Ref<number | null>) {
   return useQuery({
-    queryKey: ['contributions', year],
+    queryKey: computed(() => ['contributions', year.value] as const),
     queryFn: () => contributionCalendar(year.value ?? undefined),
     staleTime: 5 * 60 * 1000, // 5 min — the grid changes slowly
   })
