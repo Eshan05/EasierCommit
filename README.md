@@ -88,7 +88,7 @@ pnpm tauri build # Installer / EXE
 - The project is intended to run against local Git repositories and your own GitHub identity.
 - Contributions are welcome!
 
-# 🧠 Backend Architecture (actual runtime path)
+# 🧠 Backend Architecture
 
 Vue uses `src/lib/tauri.ts` as the single IPC entry point, invokes Rust commands registered in `src-tauri/src/lib.rs`, then delegates to `git`, `github`, and `auth` domains.
 
@@ -118,7 +118,7 @@ flowchart LR
   CMD --> ERR
 ```
 
-#### 1) GitHub auth + contribution data
+#### 1) GitHub authentication + Contribution data
 
 ```mermaid
 sequenceDiagram
@@ -157,7 +157,7 @@ sequenceDiagram
   AC-->>UI: AuthStatus{signedIn:true}
 ```
 
-#### 2) Commit execution (single or queue)
+#### 2) Commit Execution (Single / Queue)
 
 ```mermaid
 sequenceDiagram
@@ -191,7 +191,7 @@ sequenceDiagram
   UI->>WS: scan_repo(repo)  // refresh staged changes and graph inputs
 ```
 
-#### 3) Repo scan + graph query pipeline
+#### 3) Repo Scan + Graph Query
 
 ```mermaid
 flowchart TB
@@ -239,7 +239,7 @@ flowchart TB
   T --> U --> V --> W --> X --> Y
 ```
 
-#### 4) Heatmap data lifecycle
+#### 4) Heatmap Data
 
 ```mermaid
 sequenceDiagram
