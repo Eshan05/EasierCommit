@@ -52,10 +52,9 @@ const groupValue = computed({
 
 registerShortcutTarget('sc-filter', () => filterInput.value)
 </script>
-
 <template>
   <div class="flex flex-col gap-1.5">
-    <div class="flex items-center gap-1.5">
+    <div class="flex items-center gap-1">
       <Input
         ref="filterInput"
         :model-value="filter"
@@ -64,15 +63,13 @@ registerShortcutTarget('sc-filter', () => filterInput.value)
         placeholder="Filter files  ( / )"
         class="h-6 flex-1 text-xs!"
         @update:model-value="emit('update:filter', String($event))"
-        @keydown.escape="emit('update:filter', '')"
-      />
+        @keydown.escape="emit('update:filter', '')" />
       <Button
         size="icon-xs"
         variant="ghost"
         :title="hiddenView ? 'Show visible folders' : `Show hidden folders (${hiddenCount})`"
         :aria-pressed="hiddenView"
-        @click="emit('update:hiddenView', !hiddenView)"
-      >
+        @click="emit('update:hiddenView', !hiddenView)">
         <LucideEye v-if="hiddenView" aria-hidden="true" />
         <LucideEyeOff v-else aria-hidden="true" />
       </Button>
@@ -80,8 +77,7 @@ registerShortcutTarget('sc-filter', () => filterInput.value)
         size="icon-xs"
         variant="ghost"
         title="Open folders"
-        @click="ws.addFolders()"
-      >
+        @click="ws.addFolders()">
         <LucideFolderPlus aria-hidden="true" />
       </Button>
     </div>
@@ -94,17 +90,14 @@ registerShortcutTarget('sc-filter', () => filterInput.value)
           ? 'border-primary/50 bg-primary/10 text-foreground'
           : 'border-border text-muted-foreground hover:bg-accent hover:text-foreground'"
         :title="opt.title"
-        @click="emit('update:viewFilter', opt.value)"
-      >
+        @click="emit('update:viewFilter', opt.value)">
         {{ opt.label }}
       </button>
       <Select
         v-model="groupValue"
-        title="Group files"
-      >
+        title="Group files">
         <SelectTrigger
-          class="ml-auto h-5! w-[92px] rounded-md px-1.5 py-0 text-tiny! text-muted-foreground [&_svg]:size-3"
-        >
+          class="ml-auto h-5! w-[92px] rounded-md px-1.5 py-0 text-tiny! text-muted-foreground [&_svg]:size-3">
           <SelectValue />
         </SelectTrigger>
         <SelectContent class="min-w-28">

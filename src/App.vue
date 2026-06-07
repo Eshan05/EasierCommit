@@ -34,7 +34,7 @@ onMounted(() => {
   <div v-else class="flex h-screen flex-col bg-background overflow-x-hidden text-foreground">
     <AppHeader />
     <WorkspaceLayout v-model:repo-picker-open="activeRepoPopoverOpen" />
-    <Toaster close-button position="bottom-right" />
+    <Toaster position="bottom-right" />
     <ShortcutsDialog v-model:open="shortcutsOpen" />
   </div>
 </template>

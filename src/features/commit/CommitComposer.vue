@@ -410,12 +410,12 @@ function onMsgKey(e: KeyboardEvent) {
             @click="setCurrentTime">IST</button>
         </InputGroupAddon>
       </InputGroup>
-      <label class="block text-xs text-muted-foreground">Message</label>
+      <!-- <label class="block text-xs text-muted-foreground">Message</label> -->
       <Textarea
         ref="messageInput"
         v-model="composer.message"
         rows="3"
-        placeholder="Commit message  (Ctrl+Enter commit, Ctrl+Shift+Enter queue)"
+        placeholder="Commit message"
         class="w-full resize-none rounded-md border border-border bg-background px-2 py-1.5 text-xs! placeholder:text-xs"
         @keydown="onMsgKey" />
       <div class="flex items-center justify-between gap-2 text-xs text-muted-foreground">

@@ -536,16 +536,16 @@ function removeFromQueue(repoPath: string, filePath: string) {
                 {{ repo.status }}… </span>
               <Button
                 size="icon-xs"
-                variant="ghost"
+                variant="ghost-muted"
                 :title="ws.isRepoHidden(repo.path) ? 'Unhide folder from source control' : 'Hide folder from source control'"
                 @click="ws.toggleRepoHidden(repo.path)">
                 <LucideEye v-if="ws.isRepoHidden(repo.path)" aria-hidden="true" />
                 <LucideEyeOff v-else aria-hidden="true" />
               </Button>
-              <Button size="icon-xs" variant="ghost" title="Rescan" @click="ws.rescan(repo.path)">
+              <Button size="icon-xs" variant="ghost-muted" title="Rescan" @click="ws.rescan(repo.path)">
                 <LucideRefreshCw aria-hidden="true" />
               </Button>
-              <Button size="icon-xs" variant="ghost" title="Remove repo" @click="ws.remove(repo.path)">
+              <Button size="icon-xs" variant="ghost-muted" title="Remove repo" @click="ws.remove(repo.path)">
                 <LucideX aria-hidden="true" />
               </Button>
             </div>
