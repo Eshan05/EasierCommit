@@ -17,6 +17,7 @@ import {
   CloudOff as LucideCloudOff,
   Copy as LucideCopy,
   ExternalLink as LucideExternalLink,
+  FolderPlus as LucideFolderPlus,
   FolderOpen as LucideFolderOpen,
   GitBranch as LucideGitBranch,
   MailWarning as LucideMailWarning,
@@ -352,17 +353,24 @@ function removeFromQueue(repoPath: string, filePath: string) {
   toast.info('Removed from queue')
 }
 </script>
-
 <template>
   <div class="space-y-3" @keydown="onSortShortcut">
     <div v-if="ws.repos.length" class="space-y-1.5">
-      <input
-        v-model="filter"
-        data-sc-filter
-        type="text"
-        placeholder="Filter files  ( / )"
-        class="w-full rounded-md border border-border bg-background px-2 py-1 text-xs outline-none focus-visible:ring-1 focus-visible:ring-ring"
-        @keydown.escape="filter = ''" />
+      <div class="flex items-center gap-1.5">
+        <input
+          v-model="filter"
+          data-sc-filter
+          type="text"
+          placeholder="Filter files  ( / )"
+          class="min-w-0 flex-1 rounded-md border border-border bg-background px-2 py-1 text-xs outline-none focus-visible:ring-1 focus-visible:ring-ring"
+          @keydown.escape="filter = ''" />
+        <button
+          class="flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
+          title="Open folders"
+          @click="ws.addFolders()">
+          <LucideFolderPlus class="size-3.5" aria-hidden="true" />
+        </button>
+      </div>
       <div class="flex flex-wrap items-center gap-1">
         <button
           v-for="opt in [
@@ -383,7 +391,8 @@ function removeFromQueue(repoPath: string, filePath: string) {
         <Select
           v-model="groupMode"
           title="Group files">
-          <SelectTrigger class="ml-auto h-5 w-[92px] rounded-md px-1.5 py-0 text-tiny text-muted-foreground [&_svg]:size-3">
+          <SelectTrigger
+            class="ml-auto h-5! w-[92px] rounded-md px-1.5 py-0 text-tiny! text-muted-foreground [&_svg]:size-3">
             <SelectValue />
           </SelectTrigger>
           <SelectContent class="min-w-28">
@@ -394,11 +403,8 @@ function removeFromQueue(repoPath: string, filePath: string) {
         </Select>
       </div>
     </div>
-
-    <p v-if="ws.repos.length === 0" class="text-sm text-muted-foreground">
-      No repositories open. Use “Open folders” to add one or more.
-    </p>
-
+    <p v-if="ws.repos.length === 0" class="text-sm text-muted-foreground"> No repositories open. Use “Open folders” to
+      add one or more. </p>
     <div
       v-for="repo in ws.repos"
       :key="repo.path"
@@ -411,11 +417,14 @@ function removeFromQueue(repoPath: string, filePath: string) {
               data-repo-trigger
               class="group/repo -ml-1 shrink-0 rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground"
               title="Collapse repo">
-              <svg viewBox="0 0 16 16" class="h-3.5 w-3.5 fill-current transition-transform group-data-[state=closed]/repo:-rotate-90" aria-hidden="true">
+              <svg viewBox="0 0 16 16"
+                class="h-3.5 w-3.5 fill-current transition-transform group-data-[state=closed]/repo:-rotate-90"
+                aria-hidden="true">
                 <path d="M5.7 13.7L5 13l5-5-5-5 .7-.7L11.4 8z" />
               </svg>
             </CollapsibleTrigger>
-            <button class="flex min-w-0 flex-1 items-center gap-2 text-left" :title="`Show ${repo.name}'s graph`" @click="ws.setActive(repo.path)">
+            <button class="flex min-w-0 flex-1 items-center gap-2 text-left" :title="`Show ${repo.name}'s graph`"
+              @click="ws.setActive(repo.path)">
               <FileIcon name="folder-git" :size="16" />
               <span class="truncate text-sm font-medium">{{ repo.name }}</span>
               <Badge v-if="repo.info?.currentBranch" variant="outline" class="text-tiny rounded-lg">
@@ -424,11 +433,13 @@ function removeFromQueue(repoPath: string, filePath: string) {
               </Badge>
             </button>
             <div class="flex shrink-0 items-center gap-1">
-              <span v-if="repo.status === 'committing' || repo.status === 'pushing'" class="text-[11px] text-muted-foreground">
-                {{ repo.status }}…
-              </span>
-              <button class="rounded p-1 text-xs text-muted-foreground hover:bg-accent" title="Rescan" @click="ws.rescan(repo.path)">↻</button>
-              <button class="rounded p-1 text-xs text-muted-foreground hover:bg-accent" title="Remove repo" @click="ws.remove(repo.path)">✕</button>
+              <span v-if="repo.status === 'committing' || repo.status === 'pushing'"
+                class="text-[11px] text-muted-foreground">
+                {{ repo.status }}… </span>
+              <button class="rounded p-1 text-xs text-muted-foreground hover:bg-accent" title="Rescan"
+                @click="ws.rescan(repo.path)">↻</button>
+              <button class="rounded p-1 text-xs text-muted-foreground hover:bg-accent" title="Remove repo"
+                @click="ws.remove(repo.path)">✕</button>
             </div>
           </div>
           <div class="flex items-center gap-1 pl-2.5">
@@ -436,29 +447,39 @@ function removeFromQueue(repoPath: string, filePath: string) {
               {{ repo.info.commitCount.toLocaleString() }} commit{{ repo.info.commitCount === 1 ? '' : 's' }}
               <template v-if="repo.info.currentBranch"> on {{ repo.info.currentBranch }}</template>
             </p>
-            <button class="rounded px-1 py-0.5 text-tiny text-muted-foreground hover:bg-accent hover:text-foreground" title="Select all changed files in this repo" @click="selectRepo(repo)">All</button>
-            <button class="rounded px-1 py-0.5 text-tiny text-muted-foreground hover:bg-accent hover:text-foreground" title="Select all unstaged files in this repo" @click="selectUnstaged(repo)">Unstaged</button>
-            <button class="rounded px-1 py-0.5 text-tiny text-muted-foreground hover:bg-accent hover:text-foreground" title="Select queued files in this repo and switch to queued view" @click="selectQueued(repo)">Queued</button>
-            <button class="rounded px-1 py-0.5 text-tiny text-muted-foreground hover:bg-accent hover:text-foreground" title="Clear repo selection" @click="ws.clearRepoSelection(repo.path)">Clear</button>
+            <button class="rounded px-1 py-0.5 text-tiny text-muted-foreground hover:bg-accent hover:text-foreground"
+              title="Select all changed files in this repo" @click="selectRepo(repo)">All</button>
+            <button class="rounded px-1 py-0.5 text-tiny text-muted-foreground hover:bg-accent hover:text-foreground"
+              title="Select all unstaged files in this repo" @click="selectUnstaged(repo)">Unstaged</button>
+            <button class="rounded px-1 py-0.5 text-tiny text-muted-foreground hover:bg-accent hover:text-foreground"
+              title="Select queued files in this repo and switch to queued view"
+              @click="selectQueued(repo)">Queued</button>
+            <button class="rounded px-1 py-0.5 text-tiny text-muted-foreground hover:bg-accent hover:text-foreground"
+              title="Clear repo selection" @click="ws.clearRepoSelection(repo.path)">Clear</button>
           </div>
         </header>
-
         <CollapsibleContent>
           <div class="py-1">
             <p v-if="repo.status === 'scanning'" class="px-3 py-1 text-xs text-muted-foreground">Scanning…</p>
             <p v-else-if="repo.error" class="px-3 py-1 text-xs text-destructive">{{ repo.error }}</p>
             <template v-else-if="repo.info">
-              <p v-if="repo.info.changes.length === 0" class="px-3 py-1 text-xs text-muted-foreground">No changes to commit.</p>
+              <p v-if="repo.info.changes.length === 0" class="px-3 py-1 text-xs text-muted-foreground">No changes to
+                commit.</p>
               <template v-else>
-                <p v-if="groupsOf(repo).length === 0" class="px-3 py-1 text-xs text-muted-foreground">No files match this view.</p>
+                <p v-if="groupsOf(repo).length === 0" class="px-3 py-1 text-xs text-muted-foreground">No files match
+                  this view.</p>
                 <ScrollArea v-else class="max-h-64">
                   <Collapsible v-for="g in groupsOf(repo)" :key="g.id" :default-open="true">
-                    <CollapsibleTrigger class="group/grp flex w-full items-center gap-1 px-2 py-1 text-left text-[11px] font-semibold uppercase tracking-wide text-muted-foreground hover:text-foreground">
-                      <svg viewBox="0 0 16 16" class="h-3.5 w-3.5 fill-current transition-transform group-data-[state=closed]/grp:-rotate-90" aria-hidden="true">
+                    <CollapsibleTrigger
+                      class="group/grp flex w-full items-center gap-1 px-2 py-1 text-left text-[11px] font-semibold uppercase tracking-wide text-muted-foreground hover:text-foreground">
+                      <svg viewBox="0 0 16 16"
+                        class="h-3.5 w-3.5 fill-current transition-transform group-data-[state=closed]/grp:-rotate-90"
+                        aria-hidden="true">
                         <path d="M5.7 13.7L5 13l5-5-5-5 .7-.7L11.4 8z" />
                       </svg>
                       <span>{{ g.label }}</span>
-                      <span class="ml-auto rounded-full bg-primary/80 px-1.5 text-[10px] font-medium text-primary-foreground">{{ g.items.length }}</span>
+                      <span
+                        class="ml-auto rounded-full bg-primary/80 px-1.5 text-[10px] font-medium text-primary-foreground">{{ g.items.length }}</span>
                     </CollapsibleTrigger>
                     <CollapsibleContent>
                       <ul>
@@ -489,60 +510,81 @@ function removeFromQueue(repoPath: string, filePath: string) {
                                   <HoverCardTrigger as-child>
                                     <span class="flex min-w-0 flex-1 items-center gap-1.5">
                                       <FileIcon :path="ch.path" :size="14" />
-                                      <span class="shrink-0 truncate text-[12px] text-foreground">{{ splitPath(ch.path).name }}</span>
-                                      <span class="min-w-0 flex-1 truncate text-[10px] text-muted-foreground/70">{{ splitPath(ch.path).dir }}</span>
-                                      <span v-if="rowMetricKey === 'modified' && ch.mtimeMs != null" class="shrink-0 font-mono text-[10px] tabular-nums text-muted-foreground" title="Last edited">{{ relTime(ch.mtimeMs) }}</span>
-                                      <span v-else-if="rowMetricKey === 'loc' && ch.loc != null" class="shrink-0 font-mono text-[10px] tabular-nums text-muted-foreground" title="Total lines">{{ ch.loc.toLocaleString() }}L</span>
-                                      <span v-else-if="rowMetricKey === 'changes'" class="shrink-0 font-mono text-[10px] tabular-nums" title="Lines changed">
+                                      <span
+                                        class="shrink-0 truncate text-[12px] text-foreground">{{ splitPath(ch.path).name }}</span>
+                                      <span
+                                        class="min-w-0 flex-1 truncate text-[10px] text-muted-foreground/70">{{ splitPath(ch.path).dir }}</span>
+                                      <span v-if="rowMetricKey === 'modified' && ch.mtimeMs != null"
+                                        class="shrink-0 font-mono text-[10px] tabular-nums text-muted-foreground"
+                                        title="Last edited">{{ relTime(ch.mtimeMs) }}</span>
+                                      <span v-else-if="rowMetricKey === 'loc' && ch.loc != null"
+                                        class="shrink-0 font-mono text-[10px] tabular-nums text-muted-foreground"
+                                        title="Total lines">{{ ch.loc.toLocaleString() }}L</span>
+                                      <span v-else-if="rowMetricKey === 'changes'"
+                                        class="shrink-0 font-mono text-[10px] tabular-nums" title="Lines changed">
                                         <span v-if="ch.additions" class="text-[#73c991]">+{{ ch.additions }}</span>
-                                        <span v-if="ch.deletions" class="ml-0.5 text-[#c74e39]">−{{ ch.deletions }}</span>
-                                        <span v-if="!ch.additions && !ch.deletions" class="text-muted-foreground/60">·</span>
+                                        <span v-if="ch.deletions"
+                                          class="ml-0.5 text-[#c74e39]">−{{ ch.deletions }}</span>
+                                        <span v-if="!ch.additions && !ch.deletions"
+                                          class="text-muted-foreground/60">·</span>
                                       </span>
                                     </span>
                                   </HoverCardTrigger>
                                   <HoverCardPortal>
-                                    <HoverCardContent side="left" align="start" :side-offset="8" :collision-padding="12" class="z-50 w-72 rounded-lg border border-border bg-popover p-3 text-popover-foreground shadow-xl outline-hidden data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95">
-                                <div class="flex items-center gap-2">
-                                  <FileIcon :path="ch.path" :size="18" />
-                                  <span class="min-w-0 flex-1 truncate text-sm font-medium">{{ splitPath(ch.path).name }}</span>
-                                  <span class="shrink-0 text-[11px] font-semibold" :class="statusBadge(ch).class">{{ statusBadge(ch).title }}</span>
-                                </div>
-                                <p class="mt-1 break-all text-[11px] text-muted-foreground">{{ ch.path }}</p>
-                                <p v-if="ch.origPath" class="mt-0.5 break-all text-[11px] text-muted-foreground/70">renamed from {{ ch.origPath }}</p>
-                                <div v-if="isQueued(repo.path, ch.path)" class="mt-2 space-y-1 rounded-md border border-[#6cb6ff]/30 bg-[#6cb6ff]/10 p-2 text-xs">
-                                  <p class="font-medium text-[#6cb6ff]">In queue</p>
-                                  <div v-for="entry in queuedEntries(repo.path, ch.path)" :key="entry.item.id" class="space-y-0.5">
-                                    <p class="truncate">{{ entry.item.message }}</p>
-                                    <p class="text-tiny text-muted-foreground">{{ entry.item.date }} · {{ entry.item.time }}</p>
-                                    <p v-if="queueFileChanged(ch, entry.file)" class="text-tiny text-amber-300">Changed since queued</p>
-                                  </div>
-                                </div>
-                                <div class="mt-2 space-y-1 border-t border-border pt-2 text-xs">
-                                  <div class="flex items-center justify-between">
-                                    <span class="text-muted-foreground">Total lines</span>
-                                    <span class="font-mono tabular-nums">{{ ch.loc != null ? ch.loc.toLocaleString() : '—' }}</span>
-                                  </div>
-                                  <div class="flex items-center justify-between">
-                                    <span class="text-muted-foreground">Changes</span>
-                                    <span class="font-mono tabular-nums">
-                                      <span v-if="ch.additions" class="text-[#73c991]">+{{ ch.additions }}</span>
-                                      <span v-if="ch.deletions" class="ml-1 text-[#c74e39]">−{{ ch.deletions }}</span>
-                                      <span v-if="!ch.additions && !ch.deletions" class="text-muted-foreground">—</span>
-                                    </span>
-                                  </div>
-                                  <div class="flex items-center justify-between gap-3">
-                                    <span class="shrink-0 text-muted-foreground">Last edited</span>
-                                    <span v-if="ch.mtimeMs != null" class="truncate text-right">
-                                      {{ relTime(ch.mtimeMs) }} ago
-                                      <span class="text-muted-foreground/70">· {{ absTime(ch.mtimeMs) }}</span>
-                                    </span>
-                                    <span v-else class="text-muted-foreground">—</span>
-                                  </div>
-                                  <div class="flex items-center justify-between">
-                                    <span class="text-muted-foreground">Staged</span>
-                                    <span>{{ ch.staged && !ch.untracked ? 'Yes' : 'No' }}</span>
-                                  </div>
-                                </div>
+                                    <HoverCardContent side="left" align="start" :side-offset="8" :collision-padding="12"
+                                      class="z-50 w-72 rounded-lg border border-border bg-popover p-3 text-popover-foreground shadow-xl outline-hidden data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95">
+                                      <div class="flex items-center gap-2">
+                                        <FileIcon :path="ch.path" :size="18" />
+                                        <span
+                                          class="min-w-0 flex-1 truncate text-sm font-medium">{{ splitPath(ch.path).name }}</span>
+                                        <span class="shrink-0 text-[11px] font-semibold"
+                                          :class="statusBadge(ch).class">{{ statusBadge(ch).title }}</span>
+                                      </div>
+                                      <p class="mt-1 break-all text-[11px] text-muted-foreground">{{ ch.path }}</p>
+                                      <p v-if="ch.origPath"
+                                        class="mt-0.5 break-all text-[11px] text-muted-foreground/70">renamed from
+                                        {{ ch.origPath }}</p>
+                                      <div v-if="isQueued(repo.path, ch.path)"
+                                        class="mt-2 space-y-1 rounded-md border border-[#6cb6ff]/30 bg-[#6cb6ff]/10 p-2 text-xs">
+                                        <p class="font-medium text-[#6cb6ff]">In queue</p>
+                                        <div v-for="entry in queuedEntries(repo.path, ch.path)" :key="entry.item.id"
+                                          class="space-y-0.5">
+                                          <p class="truncate">{{ entry.item.message }}</p>
+                                          <p class="text-tiny text-muted-foreground">{{ entry.item.date }} ·
+                                            {{ entry.item.time }}</p>
+                                          <p v-if="queueFileChanged(ch, entry.file)" class="text-tiny text-amber-300">
+                                            Changed since queued</p>
+                                        </div>
+                                      </div>
+                                      <div class="mt-2 space-y-1 border-t border-border pt-2 text-xs">
+                                        <div class="flex items-center justify-between">
+                                          <span class="text-muted-foreground">Total lines</span>
+                                          <span
+                                            class="font-mono tabular-nums">{{ ch.loc != null ? ch.loc.toLocaleString() : '—' }}</span>
+                                        </div>
+                                        <div class="flex items-center justify-between">
+                                          <span class="text-muted-foreground">Changes</span>
+                                          <span class="font-mono tabular-nums">
+                                            <span v-if="ch.additions" class="text-[#73c991]">+{{ ch.additions }}</span>
+                                            <span v-if="ch.deletions"
+                                              class="ml-1 text-[#c74e39]">−{{ ch.deletions }}</span>
+                                            <span v-if="!ch.additions && !ch.deletions"
+                                              class="text-muted-foreground">—</span>
+                                          </span>
+                                        </div>
+                                        <div class="flex items-center justify-between gap-3">
+                                          <span class="shrink-0 text-muted-foreground">Last edited</span>
+                                          <span v-if="ch.mtimeMs != null" class="truncate text-right">
+                                            {{ relTime(ch.mtimeMs) }} ago <span class="text-muted-foreground/70">·
+                                              {{ absTime(ch.mtimeMs) }}</span>
+                                          </span>
+                                          <span v-else class="text-muted-foreground">—</span>
+                                        </div>
+                                        <div class="flex items-center justify-between">
+                                          <span class="text-muted-foreground">Staged</span>
+                                          <span>{{ ch.staged && !ch.untracked ? 'Yes' : 'No' }}</span>
+                                        </div>
+                                      </div>
                                     </HoverCardContent>
                                   </HoverCardPortal>
                                 </HoverCardRoot>
@@ -562,7 +604,9 @@ function removeFromQueue(repoPath: string, filePath: string) {
                               </div>
                             </ContextMenuTrigger>
                             <ContextMenuContent class="min-w-36 p-0.5">
-                              <ContextMenuLabel class="max-w-52 truncate px-1.5 py-0.5 text-tiny">{{ splitPath(ch.path).name }}</ContextMenuLabel>
+                              <ContextMenuLabel class="max-w-52 truncate px-1.5 py-0.5 text-tiny">
+                                {{ splitPath(ch.path).name }}
+                              </ContextMenuLabel>
                               <ContextMenuSeparator class="my-0.5" />
                               <ContextMenuItem class="px-1.5 py-0.75 text-xs" @select="openFile(repo.path, ch.path)">
                                 <LucideExternalLink class="size-3.5" /> Open file
@@ -575,7 +619,8 @@ function removeFromQueue(repoPath: string, filePath: string) {
                               </ContextMenuItem>
                               <template v-if="isQueued(repo.path, ch.path)">
                                 <ContextMenuSeparator class="my-0.5" />
-                                <ContextMenuItem class="px-1.5 py-0.75 text-xs" variant="destructive" @select="removeFromQueue(repo.path, ch.path)">
+                                <ContextMenuItem class="px-1.5 py-0.75 text-xs" variant="destructive"
+                                  @select="removeFromQueue(repo.path, ch.path)">
                                   <LucideTrash2 class="size-3.5" /> Remove from queue
                                 </ContextMenuItem>
                               </template>
@@ -587,19 +632,23 @@ function removeFromQueue(repoPath: string, filePath: string) {
                   </Collapsible>
                 </ScrollArea>
               </template>
-
               <div class="space-y-1.5 px-2 pt-1.5">
-                <div v-if="repo.info.defaultBranch && repo.info.currentBranch && repo.info.currentBranch !== repo.info.defaultBranch" class="flex items-start gap-2 rounded-md border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5">
+                <div
+                  v-if="repo.info.defaultBranch && repo.info.currentBranch && repo.info.currentBranch !== repo.info.defaultBranch"
+                  class="flex items-start gap-2 rounded-md border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5">
                   <LucideGitBranch class="mt-px size-3.5 shrink-0 text-amber-500" aria-hidden="true" />
-                  <p class="text-[11px] leading-snug text-amber-300">
-                    On <span class="font-medium">{{ repo.info.currentBranch }}</span>, not <span class="font-medium">{{ repo.info.defaultBranch }}</span>
+                  <p class="text-[11px] leading-snug text-amber-300"> On <span
+                      class="font-medium">{{ repo.info.currentBranch }}</span>, not <span
+                      class="font-medium">{{ repo.info.defaultBranch }}</span>
                   </p>
                 </div>
-                <div v-else-if="!repo.info.hasRemote" class="flex items-start gap-2 rounded-md border border-border bg-muted/40 px-2.5 py-1.5">
+                <div v-else-if="!repo.info.hasRemote"
+                  class="flex items-start gap-2 rounded-md border border-border bg-muted/40 px-2.5 py-1.5">
                   <LucideCloudOff class="mt-px size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
                   <p class="text-[11px] leading-snug text-muted-foreground">No remote configured.</p>
                 </div>
-                <div v-if="emailMismatch(repo)" class="flex items-start gap-2 rounded-md border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5">
+                <div v-if="emailMismatch(repo)"
+                  class="flex items-start gap-2 rounded-md border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5">
                   <LucideMailWarning class="mt-px size-3.5 shrink-0 text-amber-500" aria-hidden="true" />
                   <p class="text-[11px] leading-snug text-amber-300">
                     <span class="font-medium">{{ repo.info.userEmail }}</span> isn’t a verified GitHub email.

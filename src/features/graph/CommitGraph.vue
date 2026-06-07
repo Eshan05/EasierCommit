@@ -206,6 +206,16 @@ function rel(ts: number): string {
   if (diff < day * 365) return `${Math.floor(diff / (day * 30))}mo`
   return `${Math.floor(diff / (day * 365))}y`
 }
+function pad2(n: number): string {
+  return String(n).padStart(2, '0')
+}
+function relSuffix(ts: number): string {
+  const d = new Date(ts * 1000)
+  const diff = Date.now() - d.getTime()
+  const day = 24 * 60 * 60 * 1000
+  if (diff >= day * 30) return `${pad2(d.getMonth() + 1)}/${pad2(d.getDate())}`
+  return `${pad2(d.getDate())}-${pad2(d.getHours())}`
+}
 const dfDate = new Intl.DateTimeFormat(undefined, { month: 'long', day: 'numeric', year: 'numeric' })
 const dfTime = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' })
 function absDate(ts: number): string {
@@ -295,6 +305,22 @@ function isMe(c: Commit): boolean {
     u.verifiedEmails.includes(c.email) || c.author === u.name || c.author === u.login
   )
 }
+function isExternalCommit(c: Commit): boolean {
+  return !!auth.user && !isMe(c)
+}
+function trianglePoints(x: number, y: number): string {
+  const r = NODE_R + 1
+  return `${x} ${y - r},${x + r} ${y + r},${x - r} ${y + r}`
+}
+function subjectTextStyle(i: number): Record<string, string> {
+  const color = nodeColor(i)
+  return {
+    backgroundImage: `linear-gradient(90deg, color-mix(in srgb, ${color} 45%, var(--foreground)) 0%, var(--foreground) 18%, var(--foreground) 100%)`,
+    backgroundClip: 'text',
+    WebkitBackgroundClip: 'text',
+    color: 'transparent',
+  }
+}
 function initials(name: string): string {
   return name
     .split(/\s+/)
@@ -336,9 +362,9 @@ function openCommit(hash: string) {
       role="listbox"
       aria-label="Commits"
       :aria-activedescendant="`commit-row-${focusedRow}`"
-      class="no-scrollbar @container min-h-0 flex-1 overflow-auto rounded-md border border-border outline-none focus-visible:ring-1 focus-visible:ring-primary/40"
+      class="no-scrollbar @container min-h-0 flex-1 overflow-auto rounded-md outline-none focus-visible:bg-muted/20"
       @keydown="onGraphKey">
-      <div class="relative" :style="{ height: `${totalHeight}px` }">
+      <div class="relative outline-none " :style="{ height: `${totalHeight}px` }">
         <!-- Graph layer (one SVG for all loaded commits) -->
         <svg
           class="pointer-events-none absolute left-0 top-0"
@@ -353,8 +379,13 @@ function openCommit(hash: string) {
             stroke-width="2"
             stroke-linecap="round" />
           <template v-for="(node, i) in layout.nodes" :key="i">
+            <polygon
+              v-if="isExternalCommit(commits[i])"
+              :points="trianglePoints(xOf(node.col), yC(i))"
+              :style="{ fill: node.color, stroke: 'var(--card)', strokeWidth: 1.5 }" />
             <!-- Merge: colored ring with a dark gap; else a solid dot. -->
             <circle
+              v-else
               :cx="xOf(node.col)"
               :cy="yC(i)"
               :r="isMerge(i) ? NODE_R + 0.5 : NODE_R"
@@ -365,7 +396,7 @@ function openCommit(hash: string) {
               }" />
             <!-- Merge: colored center dot, making the donut/bullseye. -->
             <circle
-              v-if="isMerge(i)"
+              v-if="!isExternalCommit(commits[i]) && isMerge(i)"
               :cx="xOf(node.col)"
               :cy="yC(i)"
               :r="2"
@@ -376,7 +407,7 @@ function openCommit(hash: string) {
         <div
           v-for="vrow in virtualRows"
           :key="vrow.index"
-          class="absolute left-0 right-0 even:bg-muted/20"
+          class="absolute left-0 right-0 px-1"
           :style="{ transform: `translateY(${offsets[vrow.index]}px)` }">
           <HoverCardRoot
             :open-delay="180"
@@ -388,10 +419,10 @@ function openCommit(hash: string) {
                 :id="`commit-row-${vrow.index}`"
                 role="option"
                 :aria-selected="focusedRow === vrow.index"
-                class="flex cursor-pointer items-center hover:bg-accent/40"
+                class="flex cursor-pointer items-center hover:bg-accent/40 rounded-md outline-none"
                 :class="[
                   expanded.has(commits[vrow.index].hash) ? 'bg-accent/50' : '',
-                  focusedRow === vrow.index ? 'ring-1 ring-inset ring-primary/70' : '',
+                  focusedRow === vrow.index ? 'ring-1 ring-inset ring-primary/30' : '',
                 ]"
                 :style="{ height: `${ROW_H}px`, paddingLeft: `${rowIndent(vrow.index)}px` }"
                 @click="onRowClick(vrow.index)"
@@ -417,11 +448,17 @@ function openCommit(hash: string) {
                       </span>
                     </span>
                   </span>
-                  <span class="truncate text-[13px]">{{ commits[vrow.index].subject }}</span>
+                  <span
+                    class="truncate text-xs"
+                    :style="subjectTextStyle(vrow.index)">
+                    {{ commits[vrow.index].subject }}
+                  </span>
                 </div>
-                <div class="flex shrink-0 items-center gap-2.5 pr-3 text-[11px] text-muted-foreground">
-                  <span class="hidden md:inline">{{ commits[vrow.index].author }}</span>
-                  <span>{{ rel(commits[vrow.index].timestamp) }}</span>
+                <div class="flex shrink-0 items-center gap-2.5 pr-3 text-tiny text-muted-foreground">
+                  <span>
+                    {{ rel(commits[vrow.index].timestamp) }}
+                    <span class="opacity-50 tabular-nums">({{ relSuffix(commits[vrow.index].timestamp) }})</span>
+                  </span>
                 </div>
               </div>
             </HoverCardTrigger>

@@ -23,6 +23,12 @@ importers:
       '@iconify-icons/octicon':
         specifier: ^1.2.46
         version: 1.2.46
+      '@iconify-icons/ph':
+        specifier: ^1.2.5
+        version: 1.2.5
+      '@iconify-json/carbon':
+        specifier: ^1.2.23
+        version: 1.2.23
       '@iconify/vue':
         specifier: ^5.0.1
         version: 5.0.1(vue@3.5.35(typescript@6.0.3))
@@ -343,6 +349,12 @@ packages:
 
   '@iconify-icons/octicon@1.2.46':
     resolution: {integrity: sha512-ld8wsruEHuCwi3Cf8S0X5W9vIxfvqvdXDgjMEPdld3IcYvMgv6xbPbWbCBGLfoUEO9O9GwejzL272MCiMBZraA==}
+
+  '@iconify-icons/ph@1.2.5':
+    resolution: {integrity: sha512-Ox2VkJDoFowrf0e74LlLUuLMiN73PsCN28MUx9wCQfyZAFrL8ntfBnMpzukfi/0vN9qpJKAiKYZ3dQ5JjBqt/A==}
+
+  '@iconify-json/carbon@1.2.23':
+    resolution: {integrity: sha512-7apXetbRmEiWDXIQyikFJZyq7pCVBKHYRzmeLdtT7wWoHYdWHwnFcBAzpuLoSh+ZEAfXZapSWEe8iuS6dUqf+Q==}
 
   '@iconify/types@2.0.0':
     resolution: {integrity: sha512-+wluvCrRhXrhyOmRDJ3q8mux9JkKy5SJ/v8ol2tu4FVjyYvtEzkc/3pK15ET6RKg4b4w4BmTk1+gsCUhf21Ykg==}
@@ -2783,6 +2795,14 @@ snapshots:
       '@iconify/types': 2.0.0
 
   '@iconify-icons/octicon@1.2.46':
+    dependencies:
+      '@iconify/types': 2.0.0
+
+  '@iconify-icons/ph@1.2.5':
+    dependencies:
+      '@iconify/types': 2.0.0
+
+  '@iconify-json/carbon@1.2.23':
     dependencies:
       '@iconify/types': 2.0.0
 
