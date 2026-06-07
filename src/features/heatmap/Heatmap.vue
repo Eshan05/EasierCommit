@@ -71,8 +71,39 @@ const monthLabels = computed<{ ci: number; label: string }[]>(() => {
 
 const gridWidth = computed(() => `${columns.value.length * PITCH}px`)
 
+const levelBounds = computed(() => {
+  const bounds = LEVEL_COLORS.map(() => ({ min: Number.POSITIVE_INFINITY, max: 0 }))
+
+  for (const week of data.value?.weeks ?? []) {
+    for (const day of week.days) {
+      const entry = bounds[day.level]
+      entry.min = Math.min(entry.min, day.count)
+      entry.max = Math.max(entry.max, day.count)
+    }
+  }
+
+  return bounds.map(({ min, max }) => ({
+    min: Number.isFinite(min) ? min : 0,
+    max,
+  }))
+})
+
 function formatCommitCount(count: number): string {
   return count === 1 ? '1 commit' : `${count} commits`
+}
+
+function commitsToNextLevel(day: ContributionDay): string {
+  if (day.level >= LEVEL_COLORS.length - 1) return 'Top level'
+
+  const nextLevel = levelBounds.value[day.level + 1]
+  if (!nextLevel || nextLevel.min === 0) return 'Top level'
+
+  const remaining = Math.max(0, nextLevel.min - day.count)
+  return remaining === 1 ? '1 commit to next level' : `${remaining} commits to next`
+}
+
+function nextLevelColor(day: ContributionDay): string {
+  return LEVEL_COLORS[Math.min(day.level + 1, LEVEL_COLORS.length - 1)]
 }
 
 const levelLegend = computed(() => {
@@ -221,7 +252,8 @@ function tooltip(day: ContributionDay): string {
         return 'th'
     }
   })()
-  return `${n} on ${weekday}, ${monthName} ${date}${suffix}`
+  // return `${n} on ${weekday}, ${monthName} ${date}${suffix}`
+  return `${n} on ${monthName} ${date}${suffix}`
 }
 </script>
 <template>
@@ -318,7 +350,19 @@ function tooltip(day: ContributionDay): string {
                     <TooltipContent
                       :side-offset="4"
                       class="z-50 rounded-md border border-border bg-popover px-2 py-1 text-xs text-popover-foreground shadow-md">
-                      {{ tooltip(day) }}
+                      <p>{{ tooltip(day) }}</p>
+                      <p class="flex items-center gap-2 text-[11px] text-muted-foreground">
+                        <span>{{ commitsToNextLevel(day) }}</span>
+                        <span class="ml-auto flex items-center gap-1">
+                          <span
+                            class="h-2.5 w-2.5 shrink-0 rounded-[2px] border border-border"
+                            :style="{ backgroundColor: LEVEL_COLORS[day.level] }" />
+                          <span class="text-tiny leading-none">→</span>
+                          <span
+                            class="h-2.5 w-2.5 shrink-0 rounded-[2px] border border-border"
+                            :style="{ backgroundColor: nextLevelColor(day) }" />
+                        </span>
+                      </p>
                     </TooltipContent>
                   </TooltipPortal>
                 </TooltipRoot>

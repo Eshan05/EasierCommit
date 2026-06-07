@@ -9,3 +9,6 @@ dist
 *.local
 .vscode/*
 !.vscode/extensions.json
+
+.claude
+# Really needs a newdir?
