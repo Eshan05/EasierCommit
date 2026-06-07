@@ -87,3 +87,198 @@ pnpm tauri build # Installer / EXE
 - `.env` configuration is not required for core usage.
 - The project is intended to run against local Git repositories and your own GitHub identity.
 - Contributions are welcome!
+
+# 🧠 Backend Architecture (actual runtime path)
+
+Vue uses `src/lib/tauri.ts` as the single IPC entry point, invokes Rust commands registered in `src-tauri/src/lib.rs`, then delegates to `git`, `github`, and `auth` domains.
+
+```mermaid
+flowchart LR
+  U["Vue Features (Composer, Repo List, Graph, Heatmap)"]
+  TS["Typed IPC layer<br/>src/lib/tauri.ts<br/>@tauri-apps/api/invoke"]
+  TR["Tauri runtime<br/>src-tauri/src/lib.rs<br/>invoke_handler"]
+  CMD["commands::git<br/>commands::auth<br/>commands::github"]
+  GIT_MOD["git domain<br/>src-tauri/src/git/{run,repo,commit,log}.rs"]
+  GH_MOD["github domain<br/>src-tauri/src/github/{mod,gh}.rs"]
+  AUTH_MOD["auth domain<br/>src-tauri/src/auth/{flow,store}.rs"]
+  ERR["AppError<br/>src-tauri/src/error.rs"]
+  GT["git CLI"]
+  GH["GitHub CLI (gh)"]
+  API["GitHub GraphQL / REST"]
+  KC["OS keychain (keyring)"]
+
+  U --> TS --> TR --> CMD
+  CMD --> GIT_MOD
+  CMD --> GH_MOD
+  CMD --> AUTH_MOD
+  GIT_MOD --> GT
+  GH_MOD --> GH
+  GH_MOD --> API
+  AUTH_MOD --> KC
+  CMD --> ERR
+```
+
+#### 1) GitHub auth + contribution data
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant UI as Frontend (Auth Store)
+  participant AC as commands::auth
+  participant GH as github::status/resolve_source
+  participant CLI as gh CLI
+  participant API as github.com endpoints
+  participant KC as keyring
+
+  UI->>AC: auth_status()
+  AC->>GH: status()
+  GH->>CLI: gh auth status
+  alt gh authenticated
+    CLI-->>GH: status ok
+    GH->>CLI: gh api graphql + user/emails
+  else gh unavailable or logged out
+    GH->>KC: load_token()
+    KC-->>GH: token | none
+    GH->>API: GraphQL / REST with bearer token
+  end
+  GH-->>AC: AuthStatus{signedIn,user,source}
+  AC-->>UI: signed in / signed out
+
+  Note over UI,AC: Optional fallback: Device Flow
+  UI->>AC: start_device_flow()
+  AC->>API: POST /login/device/code
+  AC-->>UI: device_code + user_code + verification URI
+  UI->>AC: poll_device_flow(device_code, interval)
+  loop until token or timeout
+    AC->>API: POST /login/oauth/access_token
+  end
+  AC->>KC: store_token(token)
+  AC->>GH: status()
+  AC-->>UI: AuthStatus{signedIn:true}
+```
+
+#### 2) Commit execution (single or queue)
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant UI as Composer / Queue Confirm
+  participant TS as src/lib/tauri.ts
+  participant BC as commands::backdated_commit
+  participant CM as git::commit::backdated_commit
+  participant ST as git::run::run_git(_with_env)
+  participant GIT as git CLI
+  participant PS as commands::push
+  participant WS as workspaceStore rescan
+
+  UI->>TS: backdated_commit({repo, files, message, date})
+  TS->>BC: invoke("backdated_commit")
+  BC->>CM: do_commit(args)
+  CM->>ST: git add -- repo files
+  ST->>GIT: git add ...
+  CM->>ST: git commit + GIT_*_DATE env
+  ST->>GIT: git commit ...
+  CM->>ST: rev-parse --short HEAD
+  ST->>GIT: git rev-parse ...
+  CM-->>BC: CommitResult{commit,branch}
+  BC-->>TS: commit result
+
+  alt pushAfterCommit and has remote
+    UI->>TS: push({repo})
+    TS->>PS: invoke("push")
+    PS->>GIT: git push [remote branch] --porcelain
+  end
+  UI->>WS: scan_repo(repo)  // refresh staged changes and graph inputs
+```
+
+#### 3) Repo scan + graph query pipeline
+
+```mermaid
+flowchart TB
+  subgraph RepoScan["Repository scan path"]
+    A["scan_repo(path)"]
+    B["if path missing: NotARepo error"]
+    C["run_git: rev-parse --is-inside-work-tree"]
+    D["run_git: rev-parse --show-toplevel (canonical root)"]
+    E["run_git: metadata reads (branch, head, commit count, timestamps, user)"]
+    F["run_git: remote list + default branch resolver"]
+    G["run_git: status --porcelain=v1 -z --untracked-files=all"]
+    H["parse_status(raw status)"]
+    I["run_git: diff HEAD --numstat -z"]
+    J["parse_numstat_z(raw numstat)"]
+    K["augment_stats + fs metadata (mtime, LOC)"]
+    L["RepoInfo DTO"]
+    M["UI repo state + file table + queue guards"]
+  end
+
+  subgraph GraphFlow["Graph data path"]
+    N["useCommitLog(activeRepoPath)"]
+    O["commit_log(repo, limit, skip)"]
+    P["command: git_log(repo, limit, skip)"]
+    Q["run_git: log --all --date-order --max-count/--skip --pretty=format"]
+    R["parse_log() + parse_refs()"]
+    S["Commit[] DTO"]
+    T["CommitGraph + lane renderer + pagination"]
+    U["Optional hover/expand"]
+    V["commit_details(repo, hash)"]
+    W["run_git: diff-tree --root --numstat --name-status"]
+    X["parse_numstat_z + parse_name_status_z"]
+    Y["CommitDetails DTO"]
+  end
+
+  A --> B
+  B --> C --> D --> E
+  D --> F
+  E --> G --> H
+  G --> I --> J --> K
+  H --> K
+  F --> K
+  K --> L --> M
+  M --> N
+  N --> O --> P --> Q --> R --> S --> T
+  T --> U --> V --> W --> X --> Y
+```
+
+#### 4) Heatmap data lifecycle
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant Heatmap as Heatmap
+  participant Query as HeatmapQuery
+  participant TS as IPC Client
+  participant Cmd as commands::contribution_calendar
+  participant GithubMod as github::contribution_calendar
+  participant Resolver as github::resolve_source
+  participant GhCli as gh CLI
+  participant GraphQL as GitHub GraphQL
+  participant Keyring as keyring token store
+  participant Composer as CommitComposer
+  participant VueQuery as vue-query client
+
+  Heatmap->>Query: useContributions(year)
+  Query->>TS: contributionCalendar(year)
+  TS->>Cmd: invoke("contribution_calendar", {year})
+  Cmd->>GithubMod: contribution_calendar(year)
+  GithubMod->>Resolver: resolve_source()
+  alt gh authenticated
+    Resolver->>GhCli: gh auth status
+    GhCli-->>Resolver: status ok
+    Resolver->>GhCli: gh api graphql query
+  else fallback token
+    Resolver->>Keyring: load_token()
+    Keyring-->>Resolver: token or none
+    Resolver->>GraphQL: bearer_auth query
+  end
+  Resolver-->>GithubMod: ContributionCalendar DTO
+  GithubMod-->>Cmd: ContributionCalendar
+  Cmd-->>TS: ContributionCalendar
+  TS-->>Query: payload
+  Query-->>Heatmap: render 7-row grid + year tabs
+
+  Note over Composer,VueQuery: refresh after commit/push
+  Composer->>TS: backdated_commit(...) and optional push(...)
+  Composer->>VueQuery: invalidateQueries(['contributions'])
+  VueQuery->>Query: refetch with active year
+```
+
