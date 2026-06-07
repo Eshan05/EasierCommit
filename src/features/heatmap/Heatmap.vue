@@ -14,6 +14,9 @@ import { useContributions } from './useContributions'
 import { LEVEL_COLORS } from './levels'
 import type { ContributionDay } from '@/types/contributions'
 
+import { Button } from '@/components/ui/button'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+
 const CELL = 12 // px
 const GAP = 3 // px
 const PITCH = CELL + GAP // distance between column/row starts
@@ -67,6 +70,34 @@ const monthLabels = computed<{ ci: number; label: string }[]>(() => {
 })
 
 const gridWidth = computed(() => `${columns.value.length * PITCH}px`)
+
+function formatCommitCount(count: number): string {
+  return count === 1 ? '1 commit' : `${count} commits`
+}
+
+const levelLegend = computed(() => {
+  const countsByLevel = new Map<number, number[]>()
+
+  for (const week of data.value?.weeks ?? []) {
+    for (const day of week.days) {
+      const counts = countsByLevel.get(day.level) ?? []
+      counts.push(day.count)
+      countsByLevel.set(day.level, counts)
+    }
+  }
+
+  return LEVEL_COLORS.map((color, level) => {
+    const counts = countsByLevel.get(level) ?? []
+    const min = counts.length ? Math.min(...counts) : 0
+    const max = counts.length ? Math.max(...counts) : 0
+
+    return {
+      color,
+      level,
+      label: min === max ? formatCommitCount(min) : `${min}–${max} commits`,
+    }
+  })
+})
 
 // ── Keyboard nav: roving focus over the day cells ──
 type Cell = { ci: number; wd: number }
@@ -198,7 +229,27 @@ function tooltip(day: ContributionDay): string {
     <div class="mb-3 flex items-center justify-between gap-4">
       <p class="text-sm text-muted-foreground">
         <template v-if="data">
-          {{ data.totalContributions.toLocaleString() }} contributions in {{ selectedYear }}
+          {{ data.totalContributions.toLocaleString() }}
+          <Popover>
+            <PopoverTrigger as-child>
+              <Button variant="link" size="none" class="hover:underline"> contributions </Button>
+            </PopoverTrigger>
+            <PopoverContent class="w-26">
+              <ul class="text-xs! text-popover-foreground">
+                <li v-for="level in levelLegend" :key="level.level"
+                  class="flex items-center gap-2 px-1 py-0.5 rounded-md hover:bg-muted/50">
+                  <span
+                    class="shrink-0 rounded-[2px] outline-none me-0.5"
+                    :style="{
+                      width: `${CELL}px`,
+                      height: `${CELL}px`,
+                      backgroundColor: level.color,
+                    }" />
+                  <span class="tabular-nums">{{ level.label.replace(/ commits?$/, '') }}</span>
+                </li>
+              </ul>
+            </PopoverContent>
+          </Popover> in {{ selectedYear }}
         </template>
         <template v-else>&nbsp;</template>
       </p>
@@ -220,9 +271,9 @@ function tooltip(day: ContributionDay): string {
     <div v-else-if="isError" class="text-sm text-destructive">
       {{ (error as { message?: string } | null)?.message ?? 'Failed to load contributions' }}
     </div>
-    <div v-else-if="data" class="flex min-w-0 gap-[6px] no-scrollbar!">
+    <div v-else-if="data" class="flex min-w-0 gap-1.5 no-scrollbar!">
       <!-- Weekday labels (Mon / Wed / Fri), offset below the month row -->
-      <div class="flex shrink-0 flex-col gap-[3px]" :style="{ paddingTop: `${PITCH}px` }">
+      <div class="flex shrink-0 flex-col gap-0.75" :style="{ paddingTop: `${PITCH}px` }">
         <div
           v-for="wd in 7"
           :key="wd"
@@ -243,8 +294,8 @@ function tooltip(day: ContributionDay): string {
           </span>
         </div>
         <TooltipProvider :delay-duration="80" :skip-delay-duration="200">
-          <div class="flex gap-[3px]">
-            <div v-for="(col, ci) in columns" :key="ci" class="flex flex-col gap-[3px]">
+          <div class="flex gap-0.75">
+            <div v-for="(col, ci) in columns" :key="ci" class="flex flex-col gap-0.75">
               <template v-for="(day, wd) in col" :key="wd">
                 <TooltipRoot v-if="day">
                   <TooltipTrigger as-child>
@@ -252,7 +303,7 @@ function tooltip(day: ContributionDay): string {
                       type="button"
                       :data-cell="`${ci}-${wd}`"
                       :tabindex="isActive(ci, wd) ? 0 : -1"
-                      class="rounded-[2px] outline-none transition-[box-shadow] focus-visible:ring-1 focus-visible:ring-foreground"
+                      class="rounded-[2px] outline-none transition-shadow focus-visible:ring-1 focus-visible:ring-foreground"
                       :class="day.date === selectedDate ? 'ring-1 ring-foreground' : ''"
                       :style="{
                         width: `${CELL}px`,
