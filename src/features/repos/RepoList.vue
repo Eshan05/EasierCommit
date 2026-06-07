@@ -18,14 +18,26 @@ import RepoWarnings from '@/features/repos/RepoWarnings.vue'
 import type { GroupMode, ViewFilter } from '@/features/repos/repoListTypes'
 import {
   Copy as LucideCopy,
+  Eye as LucideEye,
+  EyeOff as LucideEyeOff,
   ExternalLink as LucideExternalLink,
   FolderOpen as LucideFolderOpen,
   GitBranch as LucideGitBranch,
+  RefreshCw as LucideRefreshCw,
   Trash2 as LucideTrash2,
+  X as LucideX,
 } from '@lucide/vue'
 import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Checkbox } from '@/components/ui/checkbox'
+import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from '@/components/ui/empty'
 import {
   Collapsible,
   CollapsibleContent,
@@ -49,6 +61,7 @@ const queue = useQueueStore()
 const filter = ref('')
 const viewFilter = ref<ViewFilter>('all')
 const groupMode = ref<GroupMode>('status')
+const hiddenView = ref(false)
 
 const matchesFilter = (ch: ChangeEntry) =>
   !filter.value || ch.path.toLowerCase().includes(filter.value.toLowerCase())
@@ -381,8 +394,13 @@ function groupsOf(repo: WorkspaceRepo): RepoGroupView[] {
   return out
 }
 
+const hiddenCount = computed(() => ws.repos.filter((repo) => ws.isRepoHidden(repo.path)).length)
+const sourceRepos = computed(() =>
+  ws.repos.filter((repo) => ws.isRepoHidden(repo.path) === hiddenView.value),
+)
+
 const repoViews = computed<RepoListView[]>(() =>
-  ws.repos.map((repo) => ({
+  sourceRepos.value.map((repo) => ({
     repo,
     groups: groupsOf(repo),
   })),
@@ -448,12 +466,40 @@ function removeFromQueue(repoPath: string, filePath: string) {
 <template>
   <div class="flex flex-col gap-3" @keydown="onSortShortcut">
     <RepoListToolbar
-      v-if="ws.repos.length"
+      v-if="ws.repos.length >= 0"
       v-model:filter="filter"
       v-model:view-filter="viewFilter"
-      v-model:group-mode="groupMode" />
-    <p v-if="ws.repos.length === 0" class="text-sm text-muted-foreground"> No repositories open. Use “Open folders” to
-      add one or more. </p>
+      v-model:group-mode="groupMode"
+      v-model:hidden-view="hiddenView"
+      :hidden-count="hiddenCount" />
+    <Empty v-if="ws.repos.length === 0" class="min-h-52 border border-border/70 bg-muted/20">
+      <EmptyMedia variant="icon">
+        <FileIcon name="folder-git" :size="18" />
+      </EmptyMedia>
+      <EmptyHeader>
+        <EmptyTitle>No repositories open</EmptyTitle>
+        <EmptyDescription> Open one or more folders to review files, stage a plan, and commit changes.
+        </EmptyDescription>
+      </EmptyHeader>
+    </Empty>
+    <Empty v-else-if="hiddenView && sourceRepos.length === 0" class="min-h-52 border border-border/70 bg-muted/20">
+      <EmptyMedia variant="icon">
+        <LucideEyeOff aria-hidden="true" />
+      </EmptyMedia>
+      <EmptyHeader>
+        <EmptyTitle>No hidden folders</EmptyTitle>
+        <EmptyDescription> Hide a folder from the normal source-control view to park it here. </EmptyDescription>
+      </EmptyHeader>
+    </Empty>
+    <Empty v-else-if="!hiddenView && sourceRepos.length === 0" class="min-h-52 border border-border/70 bg-muted/20">
+      <EmptyMedia variant="icon">
+        <LucideEye aria-hidden="true" />
+      </EmptyMedia>
+      <EmptyHeader>
+        <EmptyTitle>All folders are hidden</EmptyTitle>
+        <EmptyDescription> Switch to hidden folders and unhide one to show it here again. </EmptyDescription>
+      </EmptyHeader>
+    </Empty>
     <div
       v-for="{ repo, groups } in repoViews"
       :key="repo.path"
@@ -488,10 +534,20 @@ function removeFromQueue(repoPath: string, filePath: string) {
               <span v-if="repo.status === 'committing' || repo.status === 'pushing'"
                 class="text-[11px] text-muted-foreground">
                 {{ repo.status }}… </span>
-              <button class="rounded p-1 text-xs text-muted-foreground hover:bg-accent" title="Rescan"
-                @click="ws.rescan(repo.path)">↻</button>
-              <button class="rounded p-1 text-xs text-muted-foreground hover:bg-accent" title="Remove repo"
-                @click="ws.remove(repo.path)">✕</button>
+              <Button
+                size="icon-xs"
+                variant="ghost"
+                :title="ws.isRepoHidden(repo.path) ? 'Unhide folder from source control' : 'Hide folder from source control'"
+                @click="ws.toggleRepoHidden(repo.path)">
+                <LucideEye v-if="ws.isRepoHidden(repo.path)" aria-hidden="true" />
+                <LucideEyeOff v-else aria-hidden="true" />
+              </Button>
+              <Button size="icon-xs" variant="ghost" title="Rescan" @click="ws.rescan(repo.path)">
+                <LucideRefreshCw aria-hidden="true" />
+              </Button>
+              <Button size="icon-xs" variant="ghost" title="Remove repo" @click="ws.remove(repo.path)">
+                <LucideX aria-hidden="true" />
+              </Button>
             </div>
           </div>
           <div class="flex items-center gap-1 pl-2.5">
@@ -499,15 +555,30 @@ function removeFromQueue(repoPath: string, filePath: string) {
               {{ repo.info.commitCount.toLocaleString() }} commit{{ repo.info.commitCount === 1 ? '' : 's' }}
               <template v-if="repo.info.currentBranch"> on {{ repo.info.currentBranch }}</template>
             </p>
-            <button class="rounded px-1 py-0.5 text-tiny text-muted-foreground hover:bg-accent hover:text-foreground"
-              title="Select all changed files in this repo" @click="selectRepo(repo)">All</button>
-            <button class="rounded px-1 py-0.5 text-tiny text-muted-foreground hover:bg-accent hover:text-foreground"
-              title="Select all unstaged files in this repo" @click="selectUnstaged(repo)">Unstaged</button>
-            <button class="rounded px-1 py-0.5 text-tiny text-muted-foreground hover:bg-accent hover:text-foreground"
+            <Button
+              size="xs"
+              variant="ghost"
+              class="h-5 px-1.5 text-tiny"
+              title="Select all changed files in this repo"
+              @click="selectRepo(repo)">All</Button>
+            <Button
+              size="xs"
+              variant="ghost"
+              class="h-5 px-1.5 text-tiny"
+              title="Select all unstaged files in this repo"
+              @click="selectUnstaged(repo)">Unstaged</Button>
+            <Button
+              size="xs"
+              variant="ghost"
+              class="h-5 px-1.5 text-tiny"
               title="Select queued files in this repo and switch to queued view"
-              @click="selectQueued(repo)">Queued</button>
-            <button class="rounded px-1 py-0.5 text-tiny text-muted-foreground hover:bg-accent hover:text-foreground"
-              title="Clear repo selection" @click="ws.clearRepoSelection(repo.path)">Clear</button>
+              @click="selectQueued(repo)">Queued</Button>
+            <Button
+              size="xs"
+              variant="ghost"
+              class="h-5 px-1.5 text-tiny"
+              title="Clear repo selection"
+              @click="ws.clearRepoSelection(repo.path)">Clear</Button>
           </div>
         </header>
         <CollapsibleContent>
@@ -515,11 +586,27 @@ function removeFromQueue(repoPath: string, filePath: string) {
             <p v-if="repo.status === 'scanning'" class="px-3 py-1 text-xs text-muted-foreground">Scanning…</p>
             <p v-else-if="repo.error" class="px-3 py-1 text-xs text-destructive">{{ repo.error }}</p>
             <template v-else-if="repo.info">
-              <p v-if="repo.info.changes.length === 0" class="px-3 py-1 text-xs text-muted-foreground">No changes to
-                commit.</p>
+              <Empty v-if="repo.info.changes.length === 0"
+                class="mx-2 my-1 min-h-32 border border-border/70 bg-muted/20 p-4">
+                <EmptyMedia variant="icon">
+                  <FileIcon name="folder-git" :size="18" />
+                </EmptyMedia>
+                <EmptyHeader>
+                  <EmptyTitle>Working tree clean</EmptyTitle>
+                  <EmptyDescription> No changed files are waiting in this repository. </EmptyDescription>
+                </EmptyHeader>
+              </Empty>
               <template v-else>
-                <p v-if="groups.length === 0" class="px-3 py-1 text-xs text-muted-foreground">No files match this view.
-                </p>
+                <Empty v-if="groups.length === 0" class="mx-2 my-1 min-h-32 border border-border/70 bg-muted/20 p-4">
+                  <EmptyMedia variant="icon">
+                    <FileIcon name="file" :size="18" />
+                  </EmptyMedia>
+                  <EmptyHeader>
+                    <EmptyTitle>No files in this view</EmptyTitle>
+                    <EmptyDescription> Adjust the filter or switch views to see the remaining changes.
+                    </EmptyDescription>
+                  </EmptyHeader>
+                </Empty>
                 <ScrollArea v-else class="max-h-64">
                   <Collapsible v-for="g in groups" :key="g.id" :default-open="true">
                     <CollapsibleTrigger

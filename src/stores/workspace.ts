@@ -30,6 +30,7 @@ function basename(p: string): string {
 
 export const useWorkspaceStore = defineStore('workspace', () => {
   const repos = ref<WorkspaceRepo[]>([])
+  const hiddenRepoPaths = ref<string[]>([])
   /** Path of the repo whose graph is shown in the main pane. */
   const activeRepoPath = ref<string>('')
 
@@ -74,6 +75,15 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     return repos.value.find((r) => r.path === path)
   }
 
+  function isRepoHidden(path: string): boolean {
+    return hiddenRepoPaths.value.includes(path)
+  }
+
+  function toggleRepoHidden(path: string) {
+    if (isRepoHidden(path)) hiddenRepoPaths.value = hiddenRepoPaths.value.filter((p) => p !== path)
+    else hiddenRepoPaths.value = Array.from(new Set([...hiddenRepoPaths.value, path]))
+  }
+
   async function loadRepo(entry: WorkspaceRepo) {
     entry.status = 'scanning'
     entry.error = null
@@ -85,6 +95,9 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       entry.name = info.name
       // Keep the active pointer valid if the path just canonicalized.
       if (activeRepoPath.value === prevPath) activeRepoPath.value = info.path
+      if (prevPath !== info.path && hiddenRepoPaths.value.includes(prevPath)) {
+        hiddenRepoPaths.value = hiddenRepoPaths.value.map((path) => path === prevPath ? info.path : path)
+      }
       // Drop selections that no longer exist as changes.
       const present = new Set(info.changes.map((c) => c.path))
       entry.selected = entry.selected.filter((p) => present.has(p))
@@ -130,6 +143,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
 
   function remove(path: string) {
     repos.value = repos.value.filter((r) => r.path !== path)
+    hiddenRepoPaths.value = hiddenRepoPaths.value.filter((p) => p !== path)
     if (activeRepoPath.value === path) activeRepoPath.value = repos.value[0]?.path ?? ''
   }
 
@@ -196,11 +210,13 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   // ── Persistence: remember opened folders across launches ──
   const REPOS_KEY = 'easiercommit.openRepos'
   const ACTIVE_KEY = 'easiercommit.activeRepo'
+  const HIDDEN_KEY = 'easiercommit.hiddenRepos'
 
   function persist() {
     try {
       localStorage.setItem(REPOS_KEY, JSON.stringify(repos.value.map((r) => r.path)))
       localStorage.setItem(ACTIVE_KEY, activeRepoPath.value)
+      localStorage.setItem(HIDDEN_KEY, JSON.stringify(hiddenRepoPaths.value))
     } catch {
       /* storage unavailable */
     }
@@ -212,8 +228,11 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     try {
       paths = JSON.parse(localStorage.getItem(REPOS_KEY) ?? '[]')
       savedActive = localStorage.getItem(ACTIVE_KEY) ?? ''
+      const hidden = JSON.parse(localStorage.getItem(HIDDEN_KEY) ?? '[]')
+      hiddenRepoPaths.value = Array.isArray(hidden) ? hidden.filter((path): path is string => typeof path === 'string') : []
     } catch {
       paths = []
+      hiddenRepoPaths.value = []
     }
     if (!Array.isArray(paths)) return
 
@@ -246,16 +265,19 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   }
 
   // Save whenever the open set or active selection changes.
-  watch([() => repos.value.map((r) => r.path).join('\n'), activeRepoPath], persist)
+  watch([() => repos.value.map((r) => r.path).join('\n'), activeRepoPath, () => hiddenRepoPaths.value.join('\n')], persist)
 
   restore()
 
   return {
     repos,
+    hiddenRepoPaths,
     activeRepoPath,
     sorts,
     cycleSort,
     activeRepo,
+    isRepoHidden,
+    toggleRepoHidden,
     setActive,
     totalSelected,
     offDefaultBranch,

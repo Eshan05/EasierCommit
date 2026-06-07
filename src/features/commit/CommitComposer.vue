@@ -374,12 +374,12 @@ function onMsgKey(e: KeyboardEvent) {
   }
 }
 </script>
-
 <template>
   <Card class="gap-0 overflow-hidden">
     <CardHeader class="pb-3">
       <CardTitle>Backdated commit</CardTitle>
-      <CardDescription class="text-xs">Select a date and time for your commit, or click a point on graph to set the date.</CardDescription>
+      <CardDescription class="text-xs">Select a date and time for your commit, or click a point on graph to set the
+        date.</CardDescription>
     </CardHeader>
     <CardContent class="space-y-2 px-3 pb-3">
       <Popover>
@@ -393,7 +393,6 @@ function onMsgKey(e: KeyboardEvent) {
           <AdvancedCalendar v-model="calendarDate" />
         </PopoverContent>
       </Popover>
-
       <InputGroup class="h-6">
         <InputGroupInput
           v-model="composer.time"
@@ -411,7 +410,6 @@ function onMsgKey(e: KeyboardEvent) {
             @click="setCurrentTime">IST</button>
         </InputGroupAddon>
       </InputGroup>
-
       <label class="block text-xs text-muted-foreground">Message</label>
       <Textarea
         ref="messageInput"
@@ -420,12 +418,10 @@ function onMsgKey(e: KeyboardEvent) {
         placeholder="Commit message  (Ctrl+Enter commit, Ctrl+Shift+Enter queue)"
         class="w-full resize-none rounded-md border border-border bg-background px-2 py-1.5 text-xs! placeholder:text-xs"
         @keydown="onMsgKey" />
-
       <div class="flex items-center justify-between gap-2 text-xs text-muted-foreground">
         <span>
           {{ ws.totalSelected }} file{{ ws.totalSelected === 1 ? '' : 's' }} selected across {{ ws.repos.length }}
-          repo{{ ws.repos.length === 1 ? '' : 's' }}.
-        </span>
+          repo{{ ws.repos.length === 1 ? '' : 's' }}. </span>
         <label class="flex shrink-0 items-center gap-1.5" title="Turn off to create local commits without pushing.">
           <Checkbox
             :model-value="pushAfterCommit"
@@ -434,7 +430,6 @@ function onMsgKey(e: KeyboardEvent) {
           <span>Push</span>
         </label>
       </div>
-
       <div v-if="selectedProjects.length" class="space-y-1 rounded-md border border-border bg-muted/30 p-2">
         <p class="text-tiny font-medium text-muted-foreground">Committing to</p>
         <div v-for="p in selectedProjects" :key="p.path" class="flex items-center justify-between gap-2 text-xs">
@@ -453,7 +448,6 @@ function onMsgKey(e: KeyboardEvent) {
           <span v-else class="shrink-0 text-tiny text-muted-foreground/70">No commits yet</span>
         </div>
       </div>
-
       <p v-if="ws.offDefaultBranch.length > 0" class="rounded bg-amber-500/10 px-2 py-1 text-tiny text-amber-400">
         {{ ws.offDefaultBranch.length }} selected repo(s) are on a non-default branch.
       </p>
@@ -468,22 +462,20 @@ function onMsgKey(e: KeyboardEvent) {
           @click="addToQueue">
           <LucidePlus class="size-3.5" /> Queue
         </Button>
-        <Button class="h-7 flex-1" :disabled="!canCommit" :title="pushAfterCommit ? 'Commit and push now' : 'Commit locally now'" @click="requestCommit">
+        <Button class="h-7 flex-1" :disabled="!canCommit"
+          :title="pushAfterCommit ? 'Commit and push now' : 'Commit locally now'" @click="requestCommit">
           {{ committing ? 'Working…' : pushAfterCommit ? 'Commit & Push' : 'Commit' }}
         </Button>
       </div>
-      <p v-if="result" class="text-xs text-muted-foreground">{{ result }}</p>
+      <!-- <p v-if="result" class="text-xs text-muted-foreground">{{ result }}</p> -->
     </CardFooter>
   </Card>
-
   <CommitQueuePanel
     :committing="committing"
     :push-after-commit="pushAfterCommit"
     :plan-date-label="planDateLabel"
     :queue-file-changed="queueFileChanged"
-    @run="requestRunQueue"
-  />
-
+    @run="requestRunQueue" />
   <CommitConfirmDialog
     v-model:open="confirmOpen"
     :plan-commits="planCommits"
@@ -496,10 +488,8 @@ function onMsgKey(e: KeyboardEvent) {
     :repo-meta="repoMeta"
     :push-target="pushTarget"
     :queue-file-changed="queueFileChanged"
-    @confirm="confirmRun"
-  />
+    @confirm="confirmRun" />
 </template>
-
 <style scoped>
 :deep(.time-input::-webkit-calendar-picker-indicator) {
   display: none;

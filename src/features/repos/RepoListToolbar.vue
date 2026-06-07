@@ -1,6 +1,10 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { FolderPlus as LucideFolderPlus } from '@lucide/vue'
+import {
+  Eye as LucideEye,
+  EyeOff as LucideEyeOff,
+  FolderPlus as LucideFolderPlus,
+} from '@lucide/vue'
 
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -20,12 +24,15 @@ const props = defineProps<{
   filter: string
   viewFilter: ViewFilter
   groupMode: GroupMode
+  hiddenView: boolean
+  hiddenCount: number
 }>()
 
 const emit = defineEmits<{
   'update:filter': [value: string]
   'update:viewFilter': [value: ViewFilter]
   'update:groupMode': [value: GroupMode]
+  'update:hiddenView': [value: boolean]
 }>()
 
 const ws = useWorkspaceStore()
@@ -59,6 +66,16 @@ registerShortcutTarget('sc-filter', () => filterInput.value)
         @update:model-value="emit('update:filter', String($event))"
         @keydown.escape="emit('update:filter', '')"
       />
+      <Button
+        size="icon-xs"
+        variant="ghost"
+        :title="hiddenView ? 'Show visible folders' : `Show hidden folders (${hiddenCount})`"
+        :aria-pressed="hiddenView"
+        @click="emit('update:hiddenView', !hiddenView)"
+      >
+        <LucideEye v-if="hiddenView" aria-hidden="true" />
+        <LucideEyeOff v-else aria-hidden="true" />
+      </Button>
       <Button
         size="icon-xs"
         variant="ghost"

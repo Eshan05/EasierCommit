@@ -28,6 +28,13 @@ import { useAuthStore } from '@/stores/auth'
 import { registerShortcutTarget } from '@/features/shortcuts/focusRegistry'
 import type { Commit, CommitDetails, FileChange } from '@/types/commit'
 import FileIcon from '@/features/icons/FileIcon.vue'
+import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from '@/components/ui/empty'
 
 const props = defineProps<{ repo: string; remoteUrl?: string | null }>()
 const repo = toRef(props, 'repo')
@@ -87,7 +94,7 @@ const offsets = computed(() => {
   for (let i = 0; i < n; i++) arr[i + 1] = arr[i] + rowHeight(i)
   return arr
 })
-const totalHeight = computed(() => offsets.value[commits.value.length] ?? 0)
+const totalHeight = computed(() => (offsets.value[commits.value.length]) ?? 0)
 
 const xOf = (col: number) => PAD_X + col * COL_W
 const yC = (row: number) => (offsets.value[row] ?? 0) + ROW_H / 2
@@ -311,7 +318,15 @@ function openCommit(hash: string) {
     <p v-else-if="isError" class="text-sm text-destructive">
       {{ (error as { message?: string } | null)?.message ?? 'Failed to load commits' }}
     </p>
-    <p v-else-if="commits.length === 0" class="text-sm text-muted-foreground"> No commits in this repository yet. </p>
+    <Empty v-else-if="commits.length === 0" class="min-h-48 border border-border/70 bg-muted/20">
+      <EmptyMedia variant="icon">
+        <Icon icon="carbon:commit" aria-hidden="true" />
+      </EmptyMedia>
+      <EmptyHeader>
+        <EmptyTitle>No commits yet</EmptyTitle>
+        <EmptyDescription> This repository is open, but its history is empty. </EmptyDescription>
+      </EmptyHeader>
+    </Empty>
     <div
       v-else
       ref="scrollEl"
@@ -322,7 +337,7 @@ function openCommit(hash: string) {
       :aria-activedescendant="`commit-row-${focusedRow}`"
       class="no-scrollbar @container min-h-0 flex-1 overflow-auto rounded-md outline-none focus-visible:bg-muted/20"
       @keydown="onGraphKey">
-      <div class="relative outline-none " :style="{ height: `${totalHeight}px` }">
+      <div class="relative outline-none" :style="{ height: `${totalHeight}px` }">
         <!-- Graph layer (one SVG for all loaded commits) -->
         <svg
           class="pointer-events-none absolute left-0 top-0"
@@ -463,9 +478,8 @@ function openCommit(hash: string) {
                       {{ row.detail.filesChanged }}
                       <FileIcon name="file" :size="12" class=" inline-block mr-1 align-[-0.125em]" />
                     </span>
-                    <span class="text-[#73c991] mr-0.5">{{ row.detail.additions }}
-                      +</span><span class="text-[#c74e39]">{{ row.detail.deletions }}
-                      −</span>
+                    <span class="text-[#73c991] mr-0.5">{{ row.detail.additions }} +</span><span
+                      class="text-[#c74e39]">{{ row.detail.deletions }} −</span>
                   </template>
                   <span v-else class="text-muted-foreground">Loading changes…</span>
                 </p>
