@@ -23,6 +23,8 @@ import {
   ExternalLink as LucideExternalLink,
   FolderOpen as LucideFolderOpen,
   GitBranch as LucideGitBranch,
+  Minus as LucideMinus,
+  Plus as LucidePlus,
   RefreshCw as LucideRefreshCw,
   Trash2 as LucideTrash2,
   X as LucideX,
@@ -52,7 +54,7 @@ import {
   ContextMenuTrigger,
 } from '@/components/ui/context-menu'
 import { registerShortcutTarget } from '@/features/shortcuts/focusRegistry'
-import { openNativePath, revealNativePath } from '@/lib/tauri'
+import { openNativePath, revealNativePath, stageChange, unstageChange } from '@/lib/tauri'
 
 const ws = useWorkspaceStore()
 const auth = useAuthStore()
@@ -127,6 +129,7 @@ const absTime = (ms: number) => dfAbs.format(new Date(ms))
 
 const fileKey = (repoPath: string, path: string) => `${repoPath}\n${path}`
 const focusedKey = ref<string | null>(null)
+const stagingKeys = ref(new Set<string>())
 let anchorKey: string | null = null
 let shiftKeys = new Set<string>()
 const rowElements = new Map<string, HTMLElement>()
@@ -279,6 +282,18 @@ function statusBadge(ch: ChangeEntry): { letter: string; class: string; title: s
     default:
       return { letter: 'M', class: 'text-[#e2c08d]', title: 'Modified' }
   }
+}
+
+function hasUnstagedChange(ch: ChangeEntry): boolean {
+  return ch.untracked || (ch.worktreeStatus !== ' ' && ch.worktreeStatus !== '')
+}
+
+function stageToggleAction(row: FileRowView): 'stage' | 'unstage' {
+  return hasUnstagedChange(row.ch) ? 'stage' : 'unstage'
+}
+
+function stageToggleTitle(row: FileRowView): string {
+  return stageToggleAction(row) === 'stage' ? 'Stage file' : 'Unstage file'
 }
 
 interface FileRowMetric {
@@ -446,6 +461,25 @@ async function openFile(repoPath: string, filePath: string) {
     await openNativePath(fullPath(repoPath, filePath))
   } catch (e) {
     toast.error('Could not open file', { description: String(e) })
+  }
+}
+
+async function toggleStaged(row: FileRowView) {
+  if (stagingKeys.value.has(row.key)) return
+  const action = stageToggleAction(row)
+  stagingKeys.value = new Set([...stagingKeys.value, row.key])
+  try {
+    if (action === 'unstage') await unstageChange(row.repo.path, row.ch.path)
+    else await stageChange(row.repo.path, row.ch.path)
+    await ws.rescan(row.repo.path)
+  } catch (e) {
+    toast.error(action === 'unstage' ? 'Could not unstage file' : 'Could not stage file', {
+      description: String(e),
+    })
+  } finally {
+    const next = new Set(stagingKeys.value)
+    next.delete(row.key)
+    stagingKeys.value = next
   }
 }
 
@@ -647,7 +681,7 @@ function clearSelectionAndResetView(repoPath: string) {
                                 role="option"
                                 :aria-selected="row.selected || row.queued"
                                 :tabindex="focusedKey === row.key ? 0 : -1"
-                                class="flex h-[22px] cursor-pointer items-center gap-1.5 px-2 outline-none hover:bg-accent focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary/60"
+                                class="group/file-row flex h-[22px] cursor-pointer items-center gap-1.5 px-2 outline-none hover:bg-accent focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary/60"
                                 :class="[
                                   row.selected ? 'bg-accent/60' : '',
                                   row.queued ? 'cursor-default bg-muted/25 text-muted-foreground' : '',
@@ -663,7 +697,27 @@ function clearSelectionAndResetView(repoPath: string) {
                                 <HoverCardRoot :open-delay="250" :close-delay="100">
                                   <HoverCardTrigger as-child>
                                     <span class="flex min-w-0 flex-1 items-center gap-1.5">
-                                      <FileIcon :path="row.ch.path" :size="14" />
+                                      <button
+                                        type="button"
+                                        class="relative grid size-3.5 shrink-0 place-items-center rounded text-muted-foreground hover:bg-background/70 hover:text-foreground disabled:pointer-events-none disabled:opacity-50"
+                                        :title="stageToggleTitle(row)"
+                                        :aria-label="stageToggleTitle(row)"
+                                        :disabled="stagingKeys.has(row.key)"
+                                        @click.stop="toggleStaged(row)"
+                                        @keydown.stop>
+                                        <FileIcon
+                                          :path="row.ch.path"
+                                          :size="14"
+                                          class="transition-opacity group-hover/file-row:opacity-0 group-focus-within/file-row:opacity-0" />
+                                        <LucideMinus
+                                          v-if="stageToggleAction(row) === 'unstage'"
+                                          class="absolute size-3 opacity-0 transition-opacity group-hover/file-row:opacity-100 group-focus-within/file-row:opacity-100"
+                                          aria-hidden="true" />
+                                        <LucidePlus
+                                          v-else
+                                          class="absolute size-3 opacity-0 transition-opacity group-hover/file-row:opacity-100 group-focus-within/file-row:opacity-100"
+                                          aria-hidden="true" />
+                                      </button>
                                       <span
                                         class="shrink-0 truncate text-[12px] text-foreground">{{ row.pathParts.name }}</span>
                                       <span

@@ -35,6 +35,14 @@ export function scanRepo(path: string): Promise<RepoInfo> {
   return invoke<RepoInfo>('scan_repo', { path })
 }
 
+export function stageChange(repo: string, path: string): Promise<void> {
+  return invoke<void>('stage_change', { repo, path })
+}
+
+export function unstageChange(repo: string, path: string): Promise<void> {
+  return invoke<void>('unstage_change', { repo, path })
+}
+
 export function backdatedCommit(args: BackdatedCommitArgs): Promise<CommitResult> {
   return invoke<CommitResult>('backdated_commit', { args })
 }

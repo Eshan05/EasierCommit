@@ -2,9 +2,15 @@ use std::path::Path;
 
 use crate::error::AppError;
 use crate::git::{
-    commit::{backdated_commit as do_commit, push as do_push, BackdatedCommit, CommitResult, PushArgs, PushResult},
-    log::{commit_details as do_commit_details, git_log as do_log, Commit, CommitDetails},
-    repo::{scan_repo as do_scan, RepoInfo},
+    commit::{
+        BackdatedCommit, CommitResult, PushArgs, PushResult, backdated_commit as do_commit,
+        push as do_push,
+    },
+    log::{Commit, CommitDetails, commit_details as do_commit_details, git_log as do_log},
+    repo::{
+        RepoInfo, scan_repo as do_scan, stage_change as do_stage_change,
+        unstage_change as do_unstage_change,
+    },
     run::run_git,
 };
 
@@ -20,6 +26,20 @@ pub async fn git_available() -> Result<String, AppError> {
 #[tauri::command]
 pub async fn scan_repo(path: String) -> Result<RepoInfo, AppError> {
     tauri::async_runtime::spawn_blocking(move || do_scan(&path))
+        .await
+        .map_err(|e| AppError::Io(e.to_string()))?
+}
+
+#[tauri::command]
+pub async fn stage_change(repo: String, path: String) -> Result<(), AppError> {
+    tauri::async_runtime::spawn_blocking(move || do_stage_change(&repo, &path))
+        .await
+        .map_err(|e| AppError::Io(e.to_string()))?
+}
+
+#[tauri::command]
+pub async fn unstage_change(repo: String, path: String) -> Result<(), AppError> {
+    tauri::async_runtime::spawn_blocking(move || do_unstage_change(&repo, &path))
         .await
         .map_err(|e| AppError::Io(e.to_string()))?
 }

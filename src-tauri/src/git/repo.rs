@@ -138,6 +138,16 @@ pub fn scan_repo(path: &str) -> Result<RepoInfo, AppError> {
     })
 }
 
+pub fn stage_change(repo: &str, path: &str) -> Result<(), AppError> {
+    let top = PathBuf::from(repo);
+    run_git(&top, &["add", "--", path]).map(|_| ())
+}
+
+pub fn unstage_change(repo: &str, path: &str) -> Result<(), AppError> {
+    let top = PathBuf::from(repo);
+    run_git(&top, &["reset", "--", path]).map(|_| ())
+}
+
 /// Normalize a git remote URL (ssh or https) to an https web base URL. `git@github.com:o/r.git` → `https://github.com/o/r`. Returns None for shapes we don't recognize
 fn web_url(remote: &str) -> Option<String> {
     let r = remote.trim().trim_end_matches('/').trim_end_matches(".git");
@@ -162,13 +172,21 @@ fn web_url(remote: &str) -> Option<String> {
 
 /// Best-effort default branch: prefer `origin/HEAD`, then a local `main`/`master`.
 fn default_branch(top: &Path) -> Option<String> {
-    if let Ok(s) = run_git(top, &["symbolic-ref", "--short", "refs/remotes/origin/HEAD"]) {
+    if let Ok(s) = run_git(
+        top,
+        &["symbolic-ref", "--short", "refs/remotes/origin/HEAD"],
+    ) {
         if let Some((_, branch)) = s.split_once('/') {
             return Some(branch.to_string());
         }
     }
     for cand in ["main", "master"] {
-        if run_git(top, &["rev-parse", "--verify", &format!("refs/heads/{cand}")]).is_ok() {
+        if run_git(
+            top,
+            &["rev-parse", "--verify", &format!("refs/heads/{cand}")],
+        )
+        .is_ok()
+        {
             return Some(cand.to_string());
         }
     }

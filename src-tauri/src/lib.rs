@@ -22,6 +22,8 @@ pub fn run() {
     .invoke_handler(tauri::generate_handler![
       commands::git::git_available,
       commands::git::scan_repo,
+      commands::git::stage_change,
+      commands::git::unstage_change,
       commands::git::backdated_commit,
       commands::git::push,
       commands::git::git_log,

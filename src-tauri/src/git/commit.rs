@@ -41,11 +41,30 @@ pub fn backdated_commit(args: BackdatedCommit) -> Result<CommitResult, AppError>
     if args.date.trim().is_empty() {
         return Err(AppError::Invalid("no date provided".into()));
     }
+    let files = changed_paths(&repo, &args.files);
+    if files.is_empty() {
+        return Err(AppError::Invalid("selected files have no current changes".into()));
+    }
 
-    // Stage exactly the selected paths (Handles modified, new, and deleted).
-    let mut add: Vec<String> = vec!["add".into(), "--".into()];
-    add.extend(args.files.iter().cloned());
-    run_git(&repo, &to_refs(&add))?;
+    // Stage only paths with unstaged work-tree changes. Already-staged deletions
+    // have no index entry left to add, but are valid commit pathspecs.
+    let to_stage: Vec<String> = files
+        .iter()
+        .filter(|path| status_xy(&repo, path).is_some_and(needs_stage))
+        .cloned()
+        .collect();
+    if !to_stage.is_empty() {
+        let mut add: Vec<String> = vec!["add".into(), "--".into()];
+        add.extend(to_stage);
+        run_git(&repo, &to_refs(&add))?;
+    }
+
+    let files = staged_paths(&repo, &files);
+    if files.is_empty() {
+        return Err(AppError::Invalid(
+            "selected files have no staged changes to commit".into(),
+        ));
+    }
 
     // Scope the commit to the same pathspec so unrelated already-staged changes don't get swept into this backdated commit.
     let mut commit: Vec<String> = vec!["commit".into(), "-m".into(), args.message.clone()];
@@ -56,7 +75,7 @@ pub fn backdated_commit(args: BackdatedCommit) -> Result<CommitResult, AppError>
         }
     }
     commit.push("--".into());
-    commit.extend(args.files.iter().cloned());
+    commit.extend(files.iter().cloned());
 
     let envs = [
         ("GIT_AUTHOR_DATE", args.date.as_str()),
@@ -73,6 +92,40 @@ pub fn backdated_commit(args: BackdatedCommit) -> Result<CommitResult, AppError>
         commit: commit_sha,
         branch,
     })
+}
+
+fn changed_paths(repo: &std::path::Path, paths: &[String]) -> Vec<String> {
+    paths
+        .iter()
+        .filter(|path| status_xy(repo, path).is_some())
+        .cloned()
+        .collect()
+}
+
+fn staged_paths(repo: &std::path::Path, paths: &[String]) -> Vec<String> {
+    paths
+        .iter()
+        .filter(|path| {
+            status_xy(repo, path).is_some_and(|(index, _worktree)| index != ' ' && index != '?')
+        })
+        .cloned()
+        .collect()
+}
+
+fn needs_stage((index, worktree): (char, char)) -> bool {
+    (index == '?' && worktree == '?') || worktree != ' '
+}
+
+fn status_xy(repo: &std::path::Path, path: &str) -> Option<(char, char)> {
+    let raw = run_git(
+        repo,
+        &["status", "--porcelain=v1", "--untracked-files=all", "--", path],
+    )
+    .ok()?;
+    let mut chars = raw.chars();
+    let index = chars.next()?;
+    let worktree = chars.next()?;
+    Some((index, worktree))
 }
 
 #[derive(Debug, Deserialize)]
