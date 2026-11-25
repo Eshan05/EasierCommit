@@ -4,7 +4,7 @@
   <img src='./EC.png' alt='EasierCommit app screenshot' width='600' />
   <h3 align="center">Desktop App For Granular Commits</h3>
   <p>
-    EasierCommit lets you stage and commit from multiple local repositories at once, queue planned commits, and inspect history from a single dashboard with a GitHub-aware workflow.
+    EasierCommit lets you stage and commit from multiple local repositories at once, queue planned commits, and inspect history from a single dashboard with a GitHub-aware workflow. The <code>ec</code> command-line tool brings the same commits, plus your contribution heatmap, to the terminal and to AI agents.
   </p>
 
 </div>
@@ -24,6 +24,7 @@ Vue + Tauri application. It combines source-control scanning, commit planning, a
 
 - **Frontend**: Vue 3 + TypeScript, Pinia, Tailwind CSS
 - **Desktop shell**: Tauri v2 + Rust commands
+- **Shared core**: a Rust crate (`crates/core`) that both the desktop app and the `ec` CLI call, so they share one commit path
 - **Git integration**: Native `git` execution for status, commit, and push and `gh` CLI for authentication context and GitHub API interactions
 - **Graph rendering**: Custom computed lane layout and virtualized rows
 - **Data and UI helpers**: TanStack Query, Reka UI, Lucide icons, Date libraries
@@ -40,6 +41,7 @@ Vue + Tauri application. It combines source-control scanning, commit planning, a
 - ⌨️ **Navigate by keyboard** between panels and trigger actions with global shortcuts
 - ✅ **Detect stale changes** that can invalidate queued work
 - 🧩 **Execute across repositories** while keeping per-repo context isolated
+- 🖥️ **Commit from the terminal** with `ec` and check your heatmap without opening GitHub
 
 ## 🧭 Usage
 
@@ -58,6 +60,20 @@ Vue + Tauri application. It combines source-control scanning, commit planning, a
 - `Ctrl + 1..9` — switch active repository
 - `/` — focus source-control filter input
 - Plus more
+
+## 🖥️ Command Line (`ec`)
+
+`ec` is a command-line tool that lets coding agents like Claude Code or Codex do what the app does: Make commits on chosen dates and check your GitHub contribution graph. It shares the app's settings, so you can switch between the app and an agent on the same work.
+
+| Command | What it does |
+|---|---|
+| `ec status` | Changed files with line counts |
+| `ec commit <FILE>... -m <MSG> --at <DATE>` | Commit files at a date, within the daily limit |
+| `ec day [DATE]` | Everything on one day across your repos |
+| `ec heatmap` | Contribution calendar, now and after a push |
+| `ec unpushed` | Unpushed commits and whether they will count |
+| `ec repos` | Choose which repos are included |
+| `ec config` | Daily limit and author emails |
 
 ## ⚙️ Setup
 
@@ -80,16 +96,22 @@ pnpm dev # Only Vue
 pnpm tauri dev # Desktop App
 pnpm tauri build # Installer / EXE
 ```
+```bash
+cargo install --path crates/cli # The ec CLI
+cargo test --workspace --exclude app # Core and CLI tests
+```
 
 ## 🧪 Additional Notes
 
 - `.env` configuration is not required for core usage.
 - The project is intended to run against local Git repositories and your own GitHub identity.
+- GitHub numbers come from `gh`'s active account; switch with `gh auth switch`. Without `gh`, the app's device-flow sign-in is used.
+- `ec` keeps its settings in `config.toml` under the OS config folder (`%APPDATA%\easiercommit` on Windows) and caches under the OS cache folder; `ec config show` prints both. `EASIERCOMMIT_HOME` moves them.
 - Contributions are welcome!
 
 ## 🧠 Backend Architecture
 
-Vue uses `src/lib/tauri.ts` as the single IPC entry point, invokes Rust commands registered in `src-tauri/src/lib.rs`, then delegates to `git`, `github`, and `auth` domains.
+Vue uses `src/lib/tauri.ts` as the single IPC entry point and invokes Rust commands registered in `src-tauri/src/lib.rs`. Those commands, and the `ec` CLI, delegate to the `git`, `github`, and `auth` domains in the shared `easiercommit-core` crate.
 
 ```mermaid
 flowchart LR
@@ -97,10 +119,14 @@ flowchart LR
   TS["Typed IPC layer<br/>src/lib/tauri.ts<br/>@tauri-apps/api/invoke"]
   TR["Tauri runtime<br/>src-tauri/src/lib.rs<br/>invoke_handler"]
   CMD["commands::git<br/>commands::auth<br/>commands::github"]
-  GIT_MOD["git domain<br/>src-tauri/src/git/{run,repo,commit,log}.rs"]
-  GH_MOD["github domain<br/>src-tauri/src/github/{mod,gh}.rs"]
-  AUTH_MOD["auth domain<br/>src-tauri/src/auth/{flow,store}.rs"]
-  ERR["AppError<br/>src-tauri/src/error.rs"]
+  EC["ec CLI<br/>crates/cli/src/{main,gather}.rs<br/>cmd/*, render/*"]
+  subgraph CORE["easiercommit-core (crates/core)"]
+    GIT_MOD["git domain<br/>src/git/{run,repo,commit,log}.rs"]
+    GH_MOD["github domain<br/>src/github/{mod,gh,contributions,repos}.rs"]
+    AUTH_MOD["auth domain<br/>src/auth/{flow,store}.rs"]
+    ACT["activity + heatmap<br/>src/{activity,heatmap,config}.rs"]
+    ERR["AppError<br/>src/error.rs"]
+  end
   GT["git CLI"]
   GH["GitHub CLI (gh)"]
   API["GitHub GraphQL / REST"]
@@ -110,6 +136,10 @@ flowchart LR
   CMD --> GIT_MOD
   CMD --> GH_MOD
   CMD --> AUTH_MOD
+  EC --> GIT_MOD
+  EC --> GH_MOD
+  EC --> ACT
+  ACT --> GT
   GIT_MOD --> GT
   GH_MOD --> GH
   GH_MOD --> API
