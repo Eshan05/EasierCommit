@@ -26,11 +26,11 @@ fn palette(colors: &[&str; 5], prefix: &str) -> String {
 }
 
 /// A GitHub-style calendar. The root's class picks the state drawn: `after` (default) shows each day after a push,
-/// with projected days outlined dashed and days over the limit outlined red; `now` shows GitHub as it is.
+/// with projected days outlined dashed, days past the warning outlined amber and days over the limit outlined red; `now` shows GitHub as it is.
 pub fn heatmap(map: &Heatmap) -> String {
     let grid = grid(map);
     // Wide enough for the legend even when the window is only a few weeks.
-    let width = (LEFT + grid.weeks * STEP + 4).max(LEFT + 170);
+    let width = (LEFT + grid.weeks * STEP + 4).max(LEFT + if map.warn_per_day > 0 { 270 } else { 170 });
     let legend_y = TOP + 7 * STEP + 10;
     let key_y = legend_y + STEP + 4;
     let height = key_y + CELL + 6;
@@ -46,11 +46,11 @@ pub fn heatmap(map: &Heatmap) -> String {
         "<style>.ec-heatmap{{font:10px -apple-system,'Segoe UI',system-ui,sans-serif}}.ec-heatmap text{{fill:#57606a}}\
          .ec-heatmap rect{{shape-rendering:geometricPrecision}}{}\
          .ec-heatmap.after .x{{stroke:#0969da;stroke-width:1.5;stroke-dasharray:2.5 1.5}}\
-         .ec-heatmap.after .o{{stroke:#cf222e;stroke-width:1.5;stroke-dasharray:none}}\
+         .ec-heatmap.after .w{{stroke:#bf8700;stroke-width:1.5;stroke-dasharray:none}}         .ec-heatmap.after .o{{stroke:#cf222e;stroke-width:1.5;stroke-dasharray:none}}\
          .ec-heatmap .key-x{{fill:none;stroke:#0969da;stroke-width:1.5;stroke-dasharray:2.5 1.5}}\
-         .ec-heatmap .key-o{{fill:none;stroke:#cf222e;stroke-width:1.5}}\
+         .ec-heatmap .key-w{{fill:none;stroke:#bf8700;stroke-width:1.5}}         .ec-heatmap .key-o{{fill:none;stroke:#cf222e;stroke-width:1.5}}\
          @media (prefers-color-scheme:dark){{.ec-heatmap text{{fill:#8b949e}}{}\
-         .ec-heatmap.after .x,.ec-heatmap .key-x{{stroke:#58a6ff}}.ec-heatmap.after .o,.ec-heatmap .key-o{{stroke:#f85149}}}}</style>",
+         .ec-heatmap.after .x,.ec-heatmap .key-x{{stroke:#58a6ff}}.ec-heatmap.after .o,.ec-heatmap .key-o{{stroke:#f85149}}         .ec-heatmap.after .w,.ec-heatmap .key-w{{stroke:#d29922}}}}</style>",
         palette(&LIGHT, ".ec-heatmap"),
         palette(&DARK, ".ec-heatmap"),
     );
@@ -70,6 +70,8 @@ pub fn heatmap(map: &Heatmap) -> String {
             }
             if day.over_limit {
                 class.push_str(" o");
+            } else if day.over_warning {
+                class.push_str(" w");
             }
             let _ = write!(
                 svg,
@@ -80,7 +82,7 @@ pub fn heatmap(map: &Heatmap) -> String {
                 day.date,
                 day.base,
                 day.after_push,
-                escape(&describe(day, map.max_per_day)),
+                escape(&describe(day, map.max_per_day, map.warn_per_day)),
             );
         }
     }
@@ -104,8 +106,19 @@ pub fn heatmap(map: &Heatmap) -> String {
         LEFT + 16,
         key_y + 9
     );
+    let mut key_x = LEFT + 80;
+    if map.warn_per_day > 0 {
+        let _ = write!(
+            svg,
+            "<rect class=\"key-w\" x=\"{key_x}\" y=\"{key_y}\" width=\"{CELL}\" height=\"{CELL}\" rx=\"2\"/>             <text x=\"{}\" y=\"{}\">past {}/day</text>",
+            key_x + 16,
+            key_y + 9,
+            map.warn_per_day
+        );
+        key_x += 90;
+    }
     if map.max_per_day > 0 {
-        let x = LEFT + 80;
+        let x = key_x;
         let _ = write!(
             svg,
             "<rect class=\"key-o\" x=\"{x}\" y=\"{key_y}\" width=\"{CELL}\" height=\"{CELL}\" rx=\"2\"/>\

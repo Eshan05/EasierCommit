@@ -34,10 +34,24 @@ pub fn heatmap(map: &Heatmap, warnings: &[String], commits: &BTreeMap<String, Ve
         n => format!("{n}/day"),
     };
     let over = map.over_limit_days.len();
+    let warned = map.over_warning_days.len();
+    let warning_stat = match map.warn_per_day {
+        0 => String::new(),
+        n => format!(
+            "<div class=\"stat{}\"><span class=\"muted\">Warning {n}/day</span><b>{warned}</b><span class=\"muted\">days past it</span></div>",
+            if warned > 0 { " warned" } else { "" }
+        ),
+    };
 
     let mut rows = String::new();
-    for day in map.days.iter().filter(|d| projected(d) || d.unpushed > 0 || d.over_limit) {
-        let class = if day.over_limit { " class=\"over\"" } else { "" };
+    for day in map.days.iter().filter(|d| projected(d) || d.unpushed > 0 || d.over_limit || d.over_warning) {
+        let class = if day.over_limit {
+            " class=\"over\""
+        } else if day.over_warning {
+            " class=\"warned\""
+        } else {
+            ""
+        };
         let _ = write!(
             rows,
             "<tr{class}><td>{}</td><td>{}</td><td>+{}</td><td>{}</td><td>{}</td></tr>",
@@ -45,7 +59,7 @@ pub fn heatmap(map: &Heatmap, warnings: &[String], commits: &BTreeMap<String, Ve
             day.base,
             day.unpushed_counted,
             day.after_push,
-            escape(describe(day, map.max_per_day).split_once(": ").map_or("", |(_, r)| r)),
+            escape(describe(day, map.max_per_day, map.warn_per_day).split_once(": ").map_or("", |(_, r)| r)),
         );
     }
     let table = if rows.is_empty() {
@@ -74,8 +88,8 @@ pub fn heatmap(map: &Heatmap, warnings: &[String], commits: &BTreeMap<String, Ve
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Contribution Heatmap</title>
 <style>
-:root {{ --bg:#ffffff; --fg:#1f2328; --muted:#59636e; --line:#d1d9e0; --card:#f6f8fa; --red:#cf222e; --accent:#0969da; }}
-@media (prefers-color-scheme: dark) {{ :root {{ --bg:#0d1117; --fg:#e6edf3; --muted:#9198a1; --line:#3d444d; --card:#151b23; --red:#f85149; --accent:#58a6ff; }} }}
+:root {{ --bg:#ffffff; --fg:#1f2328; --muted:#59636e; --line:#d1d9e0; --card:#f6f8fa; --red:#cf222e; --amber:#9a6700; --accent:#0969da; }}
+@media (prefers-color-scheme: dark) {{ :root {{ --bg:#0d1117; --fg:#e6edf3; --muted:#9198a1; --line:#3d444d; --card:#151b23; --red:#f85149; --amber:#d29922; --accent:#58a6ff; }} }}
 * {{ box-sizing:border-box; }}
 body {{ margin:0; padding:24px 16px; background:var(--bg); color:var(--fg); font:14px/1.5 -apple-system,"Segoe UI",system-ui,sans-serif; }}
 main {{ max-width:960px; margin:0 auto; }}
@@ -85,6 +99,7 @@ h1 {{ font-size:18px; margin:0 0 2px; }}
 .stat {{ background:var(--card); border:1px solid var(--line); border-radius:6px; padding:8px 12px; min-width:110px; }}
 .stat b {{ display:block; font-size:20px; font-variant-numeric:tabular-nums; }}
 .stat.bad b {{ color:var(--red); }}
+.stat.warned b {{ color:var(--amber); }}
 .switch {{ display:inline-flex; border:1px solid var(--line); border-radius:6px; overflow:hidden; margin-bottom:8px; }}
 .switch button {{ background:none; border:0; color:var(--fg); padding:4px 12px; font:inherit; cursor:pointer; }}
 .switch button[aria-pressed="true"] {{ background:var(--accent); color:#fff; }}
@@ -93,6 +108,7 @@ table {{ border-collapse:collapse; width:100%; margin-top:16px; font-variant-num
 th, td {{ text-align:left; padding:4px 8px; border-bottom:1px solid var(--line); }}
 th {{ color:var(--muted); font-weight:500; }}
 tr.over td {{ color:var(--red); }}
+tr.warned td {{ color:var(--amber); }}
 .warn {{ color:var(--red); }}
 .ec-heatmap rect[data-date] {{ cursor:pointer; }}
 .ec-heatmap rect.sel {{ stroke:var(--fg); stroke-width:2; stroke-dasharray:none; }}
@@ -118,6 +134,7 @@ tr.over td {{ color:var(--red); }}
 <div class="stat"><span class="muted">Unpushed</span><b>{unpushed}</b><span class="muted">{counted} will count</span></div>
 <div class="stat"><span class="muted">After push</span><b>{after}</b></div>
 <div class="stat{bad}"><span class="muted">Limit {limit}</span><b>{over}</b><span class="muted">days over</span></div>
+{warning_stat}
 <div class="stat"><span class="muted">Streak</span><b>{streak}</b><span class="muted">{streak_after}longest {longest}</span></div>
 </div>
 <div class="switch" role="group" aria-label="Which state to draw">

@@ -46,7 +46,7 @@ pub fn grid(map: &Heatmap) -> Grid<'_> {
 }
 
 /// "2026-11-23: 21 on GitHub, +3 unpushed (2 will count) → 23 after push, over the limit of 25"
-pub fn describe(day: &HeatDay, max_per_day: u32) -> String {
+pub fn describe(day: &HeatDay, max_per_day: u32, warn_per_day: u32) -> String {
     let base = match day.github {
         Some(n) => format!("{n} on GitHub"),
         None => format!("{} pushed", day.base),
@@ -61,6 +61,8 @@ pub fn describe(day: &HeatDay, max_per_day: u32) -> String {
     }
     if day.over_limit {
         text += &format!(", over the limit of {max_per_day}");
+    } else if day.over_warning {
+        text += &format!(", past the warning of {warn_per_day}");
     }
     text
 }

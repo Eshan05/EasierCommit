@@ -73,7 +73,7 @@ Vue + Tauri application. It combines source-control scanning, commit planning, a
 | `ec heatmap` | Contribution calendar, now and after a push |
 | `ec unpushed` | Unpushed commits and whether they will count |
 | `ec repos` | Choose which repos are included |
-| `ec config` | Daily limit and author emails |
+| `ec config` | Daily limit, warning threshold and author emails |
 
 ## ⚙️ Setup
 
