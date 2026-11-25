@@ -25,6 +25,7 @@ import {
 } from './commitGraphFormat'
 import { commitDetails, openExternal } from '@/lib/tauri'
 import { useAuthStore } from '@/stores/auth'
+import { useCommitPreviewStore } from '@/stores/commitPreview'
 import { registerShortcutTarget } from '@/features/shortcuts/focusRegistry'
 import type { Commit, CommitDetails, FileChange } from '@/types/commit'
 import FileIcon from '@/features/icons/FileIcon.vue'
@@ -39,6 +40,7 @@ import {
 const props = defineProps<{ repo: string; remoteUrl?: string | null }>()
 const repo = toRef(props, 'repo')
 const auth = useAuthStore()
+const commitPreview = useCommitPreviewStore()
 
 const COL_W = 14
 const ROW_H = 24
@@ -151,8 +153,26 @@ const focusedRow = ref(0)
 // `l`/→ can pop it without a mouse; hover writes here too via setHover().
 const openRow = ref<number | null>(null)
 function setHover(i: number, o: boolean) {
-  if (o) openRow.value = i
-  else if (openRow.value === i) openRow.value = null
+  if (o) {
+    openRow.value = i
+    previewCommitDate(i)
+  } else if (openRow.value === i) {
+    openRow.value = null
+    commitPreview.clearHoveredDate()
+  }
+}
+function previewCommitDate(i: number) {
+  const commit = commits.value[i]
+  if (commit) commitPreview.setHoveredTimestamp(commit.timestamp)
+}
+function onRowPointerEnter(i: number) {
+  const commit = commits.value[i]
+  if (!commit) return
+  commitPreview.setHoveredTimestamp(commit.timestamp)
+  ensureDetails(commit.hash)
+}
+function onRowPointerLeave(i: number) {
+  if (openRow.value !== i) commitPreview.clearHoveredDate()
 }
 function onGraphKey(e: KeyboardEvent) {
   const n = commits.value.length
@@ -161,6 +181,7 @@ function onGraphKey(e: KeyboardEvent) {
   if (e.key === 'l' || e.key === 'ArrowRight') {
     e.preventDefault()
     openRow.value = focusedRow.value
+    previewCommitDate(focusedRow.value)
     ensureDetails(commits.value[focusedRow.value].hash)
     return
   }
@@ -168,6 +189,7 @@ function onGraphKey(e: KeyboardEvent) {
     if (openRow.value === null) return
     e.preventDefault()
     openRow.value = null
+    commitPreview.clearHoveredDate()
     return
   }
   let next = focusedRow.value
@@ -196,6 +218,7 @@ function onGraphKey(e: KeyboardEvent) {
   }
   e.preventDefault()
   openRow.value = null // moving rows shouldn't leave a card open on the old one
+  commitPreview.clearHoveredDate()
   focusedRow.value = next
   ensureDetails(commits.value[next].hash)
   virtualizer.value.scrollToIndex(next, { align: 'auto' })
@@ -292,6 +315,7 @@ let copiedTimer: ReturnType<typeof setTimeout> | null = null
 
 onBeforeUnmount(() => {
   if (copiedTimer) window.clearTimeout(copiedTimer)
+  commitPreview.clearHoveredDate()
 })
 
 async function copyHash(hash: string) {
@@ -399,7 +423,8 @@ function openCommit(hash: string) {
                 ]"
                 :style="{ height: `${ROW_H}px`, paddingLeft: `${row.indent}px` }"
                 @click="onRowClick(row.index)"
-                @pointerenter="ensureDetails(row.commit.hash)">
+                @pointerenter="onRowPointerEnter(row.index)"
+                @pointerleave="onRowPointerLeave(row.index)">
                 <div class="flex min-w-0 flex-1 items-center gap-1.5 pr-3">
                   <span
                     v-for="b in row.refs"

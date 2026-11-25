@@ -10,6 +10,7 @@ import {
 
 import { useAuthStore } from '@/stores/auth'
 import { useComposerStore } from '@/stores/composer'
+import { useCommitPreviewStore } from '@/stores/commitPreview'
 import { useContributions } from './useContributions'
 import { LEVEL_COLORS } from './levels'
 import type { ContributionDay } from '@/types/contributions'
@@ -29,6 +30,7 @@ const WEEKDAY_LABELS: Record<number, string> = { 1: 'Mon', 3: 'Wed', 5: 'Fri' }
 
 const auth = useAuthStore()
 const composer = useComposerStore()
+const commitPreview = useCommitPreviewStore()
 
 const currentYear = new Date().getFullYear()
 const years = computed(() => {
@@ -43,6 +45,8 @@ const { data, isPending, isError, error } = useContributions(selectedYear)
 
 /** The day currently targeted by the commit composer (for the ring). */
 const selectedDate = computed(() => composer.datetime.split('T')[0])
+const hoveredCommitDate = computed(() => commitPreview.hoveredDate)
+const hoveredCommitYear = computed(() => commitPreview.hoveredYear)
 
 // Fixed 7-row columns so partial weeks align to the correct weekday rows.
 const columns = computed<(ContributionDay | null)[][]>(() => {
@@ -302,12 +306,17 @@ function tooltip(day: ContributionDay): string {
         <button
           v-for="y in years"
           :key="y"
-          class="rounded-md px-2 py-1 text-xs transition"
-          :class="y === selectedYear
-            ? 'bg-primary text-primary-foreground'
-            : 'text-muted-foreground hover:bg-accent'
-            "
+          class="relative rounded-md py-1 pl-3.5 pr-2 text-xs transition"
+          :class="[
+            y === selectedYear
+              ? 'bg-primary text-primary-foreground'
+              : 'text-muted-foreground hover:bg-accent',
+          ]"
           @click="selectedYear = y">
+          <span
+            v-if="y === hoveredCommitYear"
+            class="commit-preview-year-dot"
+            aria-hidden="true" />
           {{ y }}
         </button>
       </div>
@@ -349,8 +358,11 @@ function tooltip(day: ContributionDay): string {
                       :ref="(el) => setCellElement(cellKey(ci, wd), el)"
                       :data-cell="cellKey(ci, wd)"
                       :tabindex="isActive(ci, wd) ? 0 : -1"
-                      class="rounded-[2px] outline-none transition-shadow focus-visible:ring-1 focus-visible:ring-foreground"
-                      :class="day.date === selectedDate ? 'ring-1 ring-foreground' : ''"
+                      class="relative rounded-[2px] outline-none transition-shadow focus-visible:ring-1 focus-visible:ring-foreground"
+                      :class="[
+                        day.date === selectedDate ? 'ring-1 ring-foreground' : '',
+                        day.date === hoveredCommitDate ? 'commit-preview-cell' : '',
+                      ]"
                       :style="{
                         width: `${CELL}px`,
                         height: `${CELL}px`,
@@ -358,7 +370,12 @@ function tooltip(day: ContributionDay): string {
                       }"
                       @click="composer.setDate(day.date)"
                       @focus="focused = { ci, wd }"
-                      @keydown="onCellKey($event, ci, wd)" />
+                      @keydown="onCellKey($event, ci, wd)">
+                      <span
+                        v-if="day.date === hoveredCommitDate"
+                        class="commit-preview-cell-dot"
+                        aria-hidden="true" />
+                    </button>
                   </TooltipTrigger>
                   <TooltipPortal>
                     <TooltipContent
@@ -392,3 +409,38 @@ function tooltip(day: ContributionDay): string {
     </div>
   </section>
 </template>
+<style scoped>
+.commit-preview-year-dot {
+  position: absolute;
+  left: 5px;
+  top: 50%;
+  width: 4px;
+  height: 4px;
+  box-sizing: border-box;
+  border: 1px solid #6cb6ff;
+  border-radius: 999px;
+  background: #6cb6ff;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+.commit-preview-cell {
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--foreground) 82%, transparent),
+    0 0 0 3px color-mix(in srgb, var(--foreground) 18%, transparent);
+}
+
+.commit-preview-cell-dot {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 5px;
+  height: 5px;
+  box-sizing: border-box;
+  border: 1px solid color-mix(in srgb, var(--foreground) 88%, transparent);
+  border-radius: 999px;
+  background: #6cb6ff;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+</style>

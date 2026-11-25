@@ -339,8 +339,16 @@ async function confirmRun() {
       }
     }
 
-    await Promise.all([...affected].map((p) => ws.rescan(p)))
-    if (pushAfterCommit.value) await qc.invalidateQueries({ queryKey: ['contributions'] })
+    const affectedPaths = [...affected]
+    await Promise.all(affectedPaths.map((p) => ws.rescan(p)))
+
+    const invalidations = affectedPaths.map((p) =>
+      qc.invalidateQueries({ queryKey: ['commitLog', p] }),
+    )
+    if (pushAfterCommit.value) {
+      invalidations.push(qc.invalidateQueries({ queryKey: ['contributions'] }))
+    }
+    await Promise.all(invalidations)
 
     if (source === 'queue' && errors.length === 0) queue.clear()
     else if (source === 'single') { ws.clearSelection(); composer.message = '' }
