@@ -1,8 +1,4 @@
-mod auth;
 mod commands;
-mod error;
-mod git;
-mod github;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {

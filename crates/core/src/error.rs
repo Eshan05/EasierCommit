@@ -27,6 +27,9 @@ pub enum AppError {
     NoClientId,
     #[error("io error: {0}")]
     Io(String),
+    /// A commit would push a day past the configured daily limit.
+    #[error("{0}")]
+    Limit(String),
 }
 
 impl AppError {
@@ -41,6 +44,7 @@ impl AppError {
             AppError::Keychain(_) => "keychain",
             AppError::NoClientId => "no_client_id",
             AppError::Io(_) => "io",
+            AppError::Limit(_) => "limit",
         }
     }
 }

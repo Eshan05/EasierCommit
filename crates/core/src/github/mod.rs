@@ -3,7 +3,9 @@
 //!   2. a device-flow token from the keychain (fallback for machines w/o gh).
 //! Both speak the same GraphQL, so callers don't care which is in use.
 
+pub mod contributions;
 pub mod gh;
+pub mod repos;
 
 use serde::{Deserialize, Serialize};
 
@@ -86,9 +88,20 @@ fn http_client() -> Result<reqwest::blocking::Client, AppError> {
 /// Run a GraphQL query through a specific backend. Returns the parsed top-level
 /// JSON (`{ data, errors }`).
 fn run_graphql(source: &Source, query: &str) -> Result<serde_json::Value, AppError> {
+    let body = run_graphql_partial(source, query)?;
+    if let Some(errors) = body.get("errors") {
+        if !errors.is_null() {
+            return Err(AppError::Http(format!("GitHub GraphQL error: {errors}")));
+        }
+    }
+    Ok(body)
+}
+
+/// Like `run_graphql`, but errors for single fields (a repository that does not exist) leave the rest usable.
+fn run_graphql_partial(source: &Source, query: &str) -> Result<serde_json::Value, AppError> {
     let body: serde_json::Value = match source {
         Source::Gh => {
-            let out = gh::graphql(query)?;
+            let out = gh::graphql_partial(query)?;
             serde_json::from_str(&out).map_err(|e| AppError::Http(e.to_string()))?
         }
         Source::Token(token) => http_client()?
@@ -101,11 +114,8 @@ fn run_graphql(source: &Source, query: &str) -> Result<serde_json::Value, AppErr
             .json()
             .map_err(|e| AppError::Http(e.to_string()))?,
     };
-
-    if let Some(errors) = body.get("errors") {
-        if !errors.is_null() {
-            return Err(AppError::Http(format!("GitHub GraphQL error: {errors}")));
-        }
+    if body.get("data").map_or(true, serde_json::Value::is_null) {
+        return Err(AppError::Http(format!("GitHub GraphQL error: {}", body.get("errors").cloned().unwrap_or_default())));
     }
     Ok(body)
 }
@@ -115,7 +125,45 @@ fn graphql(query: &str) -> Result<serde_json::Value, AppError> {
     run_graphql(&resolve_source()?, query)
 }
 
-const VIEWER_QUERY: &str = "{ viewer { login name avatarUrl createdAt } }";
+/// The account GitHub data is fetched for, and the way to reach it.
+pub(crate) struct Session {
+    pub login: String,
+    source: Source,
+}
+
+impl Session {
+    pub(crate) fn graphql(&self, query: &str) -> Result<serde_json::Value, AppError> {
+        run_graphql(&self.source, query)
+    }
+
+    pub(crate) fn graphql_partial(&self, query: &str) -> Result<serde_json::Value, AppError> {
+        run_graphql_partial(&self.source, query)
+    }
+}
+
+/// gh's active account by default, read from gh's local config with no request; `gh auth switch` changes it.
+/// Without gh, falls back to the app's device-flow token, whose login costs one request.
+pub(crate) fn session() -> Result<Session, AppError> {
+    if let Some(login) = gh::active_user() {
+        return Ok(Session { login, source: Source::Gh });
+    }
+    let Some(token) = crate::auth::store::load_token()? else {
+        return Err(AppError::Auth(
+            "not signed in to GitHub: run `gh auth login` (switch accounts with `gh auth switch`), \
+             or sign in from the EasierCommit app"
+                .into(),
+        ));
+    };
+    let source = Source::Token(token);
+    let body = run_graphql(&source, "{ viewer { login } }")?;
+    let login = body["data"]["viewer"]["login"].as_str().unwrap_or_default().to_string();
+    if login.is_empty() {
+        return Err(AppError::Http("GitHub did not say which account the token belongs to".into()));
+    }
+    Ok(Session { login, source })
+}
+
+const VIEWER_QUERY: &str ="{ viewer { login name avatarUrl createdAt } }";
 
 fn viewer() -> Result<(GithubUser, &'static str), AppError> {
     let source = resolve_source()?;

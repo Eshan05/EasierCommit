@@ -1,0 +1,21 @@
+[package]
+name = "easiercommit-core"
+version = "0.1.0"
+description = "Git, GitHub and auth logic shared by the EasierCommit app and the ec CLI"
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[features]
+default = []
+# GitHub identity, contribution counts and device-flow auth (needs reqwest and the OS keychain).
+github = ["dep:reqwest", "dep:keyring"]
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+toml = "1"
+reqwest = { version = "0.12", features = ["blocking", "json"], optional = true }
+keyring = { version = "3", features = ["windows-native"], optional = true }

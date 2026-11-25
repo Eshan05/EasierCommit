@@ -1,5 +1,5 @@
-use crate::error::AppError;
-use crate::{auth, github};
+use easiercommit_core::error::AppError;
+use easiercommit_core::{auth, github};
 
 /// Current auth state. Prefers `gh`, falls back to a stored token.
 #[tauri::command]

@@ -57,6 +57,18 @@ pub struct ChangeEntry {
     pub mtime_ms: Option<i64>,
 }
 
+/// Work-tree root for any folder inside a repository. Change and commit paths are relative to it.
+pub fn repo_root(path: &str) -> Result<String, AppError> {
+    let p = PathBuf::from(path);
+    if !p.exists() {
+        return Err(AppError::Invalid(format!("path does not exist: {path}")));
+    }
+    run_git(&p, &["rev-parse", "--show-toplevel"])
+        .ok()
+        .filter(|root| !root.is_empty())
+        .ok_or_else(|| AppError::NotARepo(path.to_string()))
+}
+
 pub fn scan_repo(path: &str) -> Result<RepoInfo, AppError> {
     let p = PathBuf::from(path);
     if !p.exists() {
@@ -171,7 +183,7 @@ fn web_url(remote: &str) -> Option<String> {
 }
 
 /// Best-effort default branch: prefer `origin/HEAD`, then a local `main`/`master`.
-fn default_branch(top: &Path) -> Option<String> {
+pub fn default_branch(top: &Path) -> Option<String> {
     if let Ok(s) = run_git(
         top,
         &["symbolic-ref", "--short", "refs/remotes/origin/HEAD"],

@@ -1,5 +1,5 @@
-use crate::error::AppError;
-use crate::github;
+use easiercommit_core::error::AppError;
+use easiercommit_core::github;
 
 /// Fetch the authenticated user's contribution calendar (Heatmap data). `year` = None → rolling last year; Some(y) → that calendar year.
 #[tauri::command]

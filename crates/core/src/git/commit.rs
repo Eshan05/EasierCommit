@@ -29,9 +29,25 @@ pub struct CommitResult {
     pub branch: Option<String>,
 }
 
-pub fn backdated_commit(args: BackdatedCommit) -> Result<CommitResult, AppError> {
-    let repo = PathBuf::from(&args.repo);
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PreviewFile {
+    pub path: String,
+    /// Porcelain `XY` status: index char then work-tree char, e.g. "M ", " M", "??".
+    pub status: String,
+}
 
+/// What [`backdated_commit`] would do with the same arguments. Nothing is staged or committed.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CommitPreview {
+    /// Requested paths that have changes and would be committed.
+    pub files: Vec<PreviewFile>,
+    /// Requested paths with no changes. The commit would skip these.
+    pub unchanged: Vec<String>,
+}
+
+fn validate(args: &BackdatedCommit) -> Result<(), AppError> {
     if args.message.trim().is_empty() {
         return Err(AppError::Invalid("commit message is empty".into()));
     }
@@ -41,6 +57,29 @@ pub fn backdated_commit(args: BackdatedCommit) -> Result<CommitResult, AppError>
     if args.date.trim().is_empty() {
         return Err(AppError::Invalid("no date provided".into()));
     }
+    Ok(())
+}
+
+pub fn preview_commit(args: &BackdatedCommit) -> Result<CommitPreview, AppError> {
+    validate(args)?;
+    let repo = PathBuf::from(&args.repo);
+    let mut preview = CommitPreview { files: Vec::new(), unchanged: Vec::new() };
+    for path in &args.files {
+        match status_xy(&repo, path) {
+            Some((index, worktree)) => preview.files.push(PreviewFile {
+                path: path.clone(),
+                status: format!("{index}{worktree}"),
+            }),
+            None => preview.unchanged.push(path.clone()),
+        }
+    }
+    Ok(preview)
+}
+
+pub fn backdated_commit(args: BackdatedCommit) -> Result<CommitResult, AppError> {
+    let repo = PathBuf::from(&args.repo);
+
+    validate(&args)?;
     let files = changed_paths(&repo, &args.files);
     if files.is_empty() {
         return Err(AppError::Invalid("selected files have no current changes".into()));

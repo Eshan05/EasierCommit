@@ -4,6 +4,9 @@ node_modules
 # Vite build output
 dist
 
+# Cargo workspace build output
+/target/
+
 # Local env / editor
 .DS_Store
 *.local

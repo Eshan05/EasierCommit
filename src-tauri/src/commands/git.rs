@@ -1,7 +1,7 @@
 use std::path::Path;
 
-use crate::error::AppError;
-use crate::git::{
+use easiercommit_core::error::AppError;
+use easiercommit_core::git::{
     commit::{
         BackdatedCommit, CommitResult, PushArgs, PushResult, backdated_commit as do_commit,
         push as do_push,
