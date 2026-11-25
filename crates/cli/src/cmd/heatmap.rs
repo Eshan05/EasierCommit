@@ -132,6 +132,7 @@ pub fn run(globals: &Globals, args: Args) -> Result<(), AppError> {
     warn(&gathered.warnings);
     if args.only_repo {
         gathered.config.max_per_day = 0;
+        gathered.config.warn_per_day = 0;
     }
     let mut map = gathered.heatmap(from, to);
     if args.only_repo {

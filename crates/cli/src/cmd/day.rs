@@ -66,10 +66,13 @@ struct Report {
     unpushed_counted: u32,
     after_push: i64,
     max_per_day: u32,
+    /// 0 when the warning is off.
+    warn_per_day: u32,
     /// Commits that still fit under the limit; absent when the limit is off.
     #[serde(skip_serializing_if = "Option::is_none")]
     remaining: Option<i64>,
     over_limit: bool,
+    over_warning: bool,
     commits: Vec<DayCommit>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     warnings: Vec<String>,
@@ -110,8 +113,10 @@ pub fn run(globals: &Globals, args: Args) -> Result<(), AppError> {
         unpushed_counted: day.unpushed_counted,
         after_push: day.after_push,
         max_per_day: max,
+        warn_per_day: gathered.warn_per_day(),
         remaining: (max > 0).then(|| (i64::from(max) - day.after_push).max(0)),
         over_limit: day.over_limit,
+        over_warning: day.over_warning,
         commits,
         warnings: gathered.warnings,
     };
@@ -145,11 +150,17 @@ fn render(report: &Report) -> String {
         "github" => format!("GitHub {}", report.base),
         _ => format!("pushed {} (local only)", report.base),
     };
-    let limit = match report.remaining {
+    let mut limit = match report.remaining {
         Some(_) if report.over_limit => paint(BAD, format!(" — over the limit of {}", report.max_per_day)),
+        Some(left) if report.over_warning => format!(" of {} ({} left)", report.max_per_day, paint(WARN, left)),
         Some(left) => format!(" of {} ({} left)", report.max_per_day, paint(GOOD, left)),
         None => String::new(),
     };
+    if report.over_warning {
+        limit += &paint(WARN, format!(" — past the warning of {}", report.warn_per_day));
+    } else if report.warn_per_day > 0 && !report.over_limit {
+        limit += &paint(DIM, format!(" · warning at {}", report.warn_per_day));
+    }
     let _ = writeln!(text, "{}{weekday}", paint(BOLD, &report.date));
     let _ = writeln!(
         text,

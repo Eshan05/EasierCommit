@@ -319,6 +319,36 @@ fn commits_past_the_daily_limit_are_refused_unless_allowed() {
 }
 
 #[test]
+fn commits_past_the_warning_go_through_with_a_warning() {
+    let repo = Repo::new().with_remote();
+    assert_eq!(repo.ec_json(&["config", "set", "max-per-day", "3"]).0, 0);
+    let (code, json) = repo.ec_json(&["config", "set", "warn-per-day", "1"]);
+    assert_eq!(code, 0, "{json}");
+    assert_eq!(json["config"]["warn_per_day"], 1);
+    let (code, json) = repo.ec_json(&["config", "set", "warn-per-day", "3"]);
+    assert_ne!(code, 0, "the warning must stay below the limit: {json}");
+
+    let (code, first) = repo.commit_at("a.txt", DATE);
+    assert_eq!(code, 0, "{first}");
+    assert_eq!(first["limit"], serde_json::json!({ "day": "2026-11-23", "count": 1, "max": 3, "warn": 1, "source": "local" }));
+
+    let (code, second) = repo.commit_at("b.txt", DATE);
+    assert_eq!(code, 0, "past the warning still commits: {second}");
+    assert_eq!(second["limit"]["overWarning"], true);
+    let warning = second["warnings"][0].as_str().unwrap_or_default();
+    assert!(warning.contains("past the warning of 1; 1 left before the limit of 3"), "{second}");
+
+    let (_, day) = repo.ec_json(&["day", "2026-11-23"]);
+    assert_eq!((day["warnPerDay"].as_u64(), day["overWarning"].as_bool()), (Some(1), Some(true)), "{day}");
+    let (_, map) = repo.ec_json(&["heatmap", "--around", "2026-11-23", "--days", "1"]);
+    assert_eq!(map["overWarningDays"], serde_json::json!(["2026-11-23"]), "{map}");
+
+    assert_eq!(repo.commit_at("c.txt", DATE).0, 0);
+    let (code, refused) = repo.commit_at("d.txt", DATE);
+    assert_eq!((code, refused["error"]["kind"].as_str()), (6, Some("limit")), "the limit still refuses: {refused}");
+}
+
+#[test]
 fn heatmap_draws_the_window_as_data_svg_and_html() {
     let repo = Repo::new().with_remote();
     assert_eq!(repo.commit_at("a.txt", DATE).0, 0);

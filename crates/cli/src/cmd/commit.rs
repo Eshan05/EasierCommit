@@ -57,7 +57,14 @@ struct Limit {
     day: String,
     /// The day's count once this commit and every unpushed one are pushed.
     count: i64,
+    /// 0 when only the warning is on.
     max: u32,
+    /// The warning threshold; absent when it is off.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    warn: Option<u32>,
+    /// `count` is past the warning (and not over the limit); absent when not.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    over_warning: bool,
     /// "github" or "local" (pushed local commits only, when GitHub was not asked or not reachable).
     source: &'static str,
 }
@@ -71,7 +78,7 @@ struct Report<'a> {
     branch: Option<String>,
     date: &'a str,
     files: &'a [PreviewFile],
-    /// Absent when the limit is off.
+    /// Absent when both the limit and the warning are off.
     #[serde(skip_serializing_if = "Option::is_none")]
     limit: Option<Limit>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -126,18 +133,21 @@ pub fn run(globals: &Globals, args: Args, out: &Output) -> Result<(), AppError> 
     Ok(())
 }
 
-/// Counts the day as GitHub will show it after a push, this commit included, and refuses to go over the limit.
+/// Counts the day as GitHub will show it after a push, this commit included: refuses to go over the limit and warns
+/// past the warning threshold.
 fn check_limit(offline: bool, repo: &str, day: NaiveDate, allow: bool) -> Result<(Option<Limit>, Vec<String>), AppError> {
-    // With the limit off there is nothing to count, so no scan and no GitHub request.
-    if Config::load()?.max_per_day == 0 {
+    // With the limit and the warning off there is nothing to count, so no scan and no GitHub request.
+    let config = Config::load()?;
+    if config.max_per_day == 0 && !config.warn_active() {
         return Ok((None, Vec::new()));
     }
     let from = day.checked_sub_days(Days::new(NEARBY_DAYS)).unwrap_or(day);
     let to = day.checked_add_days(Days::new(NEARBY_DAYS)).unwrap_or(day);
-    let gathered = gather(repo, Scope::Everything, offline, false, from, to)?;
+    let mut gathered = gather(repo, Scope::Everything, offline, false, from, to)?;
     warn(&gathered.warnings);
     let max = gathered.config.max_per_day;
-    if max == 0 {
+    let warn_at = gathered.warn_per_day();
+    if max == 0 && warn_at == 0 {
         return Ok((None, gathered.warnings));
     }
     let map = gathered.heatmap(from, to);
@@ -146,7 +156,7 @@ fn check_limit(offline: bool, repo: &str, day: NaiveDate, allow: bool) -> Result
         return Ok((None, gathered.warnings));
     };
     let count = today.after_push + 1;
-    if count > i64::from(max) && !allow {
+    if max > 0 && count > i64::from(max) && !allow {
         let mut room: Vec<_> = map.days.iter().filter(|d| d.after_push < i64::from(max)).collect();
         room.sort_by_key(|d| (d.date.parse::<NaiveDate>().map_or(i64::MAX, |x| (x - day).num_days().abs()), d.date.clone()));
         let nearby: Vec<String> = room.iter().take(4).map(|d| format!("{} ({} free)", d.date, i64::from(max) - d.after_push)).collect();
@@ -162,7 +172,15 @@ fn check_limit(offline: bool, repo: &str, day: NaiveDate, allow: bool) -> Result
         message.push_str(". Pass --over-limit to commit anyway.");
         return Err(AppError::Limit(message));
     }
-    Ok((Some(Limit { day: key, count, max, source: map.source }), gathered.warnings))
+    let over_warning = warn_at > 0 && count > i64::from(warn_at) && !(max > 0 && count > i64::from(max));
+    if over_warning {
+        let room = if max > 0 { format!("; {} left before the limit of {max}", i64::from(max) - count) } else { String::new() };
+        let message = format!("{key} reaches {count} contributions, past the warning of {warn_at}{room}");
+        warn(std::slice::from_ref(&message));
+        gathered.warnings.push(message);
+    }
+    let warn_field = (warn_at > 0).then_some(warn_at);
+    Ok((Some(Limit { day: key, count, max, warn: warn_field, over_warning, source: map.source }), gathered.warnings))
 }
 
 fn render(report: &Report) -> String {
@@ -183,8 +201,15 @@ fn render(report: &Report) -> String {
         let _ = writeln!(text, "  {} {}", paint(DIM, &file.status), file.path);
     }
     if let Some(limit) = &report.limit {
-        let over = if limit.count > i64::from(limit.max) { paint(BAD, " (over, allowed by --over-limit)") } else { String::new() };
-        let _ = writeln!(text, "{}: {} of {} after push{over}", limit.day, paint(BOLD, limit.count), limit.max);
+        let note = if limit.max > 0 && limit.count > i64::from(limit.max) {
+            paint(BAD, " (over, allowed by --over-limit)")
+        } else if limit.over_warning {
+            paint(WARN, format!(" (past the warning of {})", limit.warn.unwrap_or_default()))
+        } else {
+            String::new()
+        };
+        let of = if limit.max > 0 { format!(" of {}", limit.max) } else { String::new() };
+        let _ = writeln!(text, "{}: {}{of} after push{note}", limit.day, paint(BOLD, limit.count));
     }
     text
 }

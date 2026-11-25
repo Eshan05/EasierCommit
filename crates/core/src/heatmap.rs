@@ -28,6 +28,8 @@ pub struct HeatDay {
     pub level_after_push: u8,
     /// `after_push` is above the daily limit.
     pub over_limit: bool,
+    /// `after_push` is above the warning threshold but not over the limit.
+    pub over_warning: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -57,6 +59,8 @@ pub struct Heatmap {
     pub to: String,
     /// 0 when the limit is off.
     pub max_per_day: u32,
+    /// 0 when the warning is off.
+    pub warn_per_day: u32,
     /// "github" when `base` is GitHub's count, "local" when it counts pushed local commits only.
     pub source: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -69,6 +73,7 @@ pub struct Heatmap {
     pub totals: Totals,
     pub streaks: Streaks,
     pub over_limit_days: Vec<String>,
+    pub over_warning_days: Vec<String>,
     pub days: Vec<HeatDay>,
 }
 
@@ -84,6 +89,7 @@ pub fn build(
     github: Option<GithubCounts>,
     repos: &[RepoActivity],
     max_per_day: u32,
+    warn_per_day: u32,
 ) -> Heatmap {
     let mut unpushed: BTreeMap<&str, (u32, u32)> = BTreeMap::new();
     let mut pushed_local: BTreeMap<&str, i64> = BTreeMap::new();
@@ -116,6 +122,9 @@ pub fn build(
                 level: 0,
                 level_after_push: 0,
                 over_limit: max_per_day > 0 && after_push > i64::from(max_per_day),
+                over_warning: warn_per_day > 0
+                    && after_push > i64::from(warn_per_day)
+                    && !(max_per_day > 0 && after_push > i64::from(max_per_day)),
                 date: key,
             }
         })
@@ -136,6 +145,7 @@ pub fn build(
         from: from.to_string(),
         to: to.to_string(),
         max_per_day,
+        warn_per_day,
         source: if github.is_some() { "github" } else { "local" },
         github_login: github.map(|g| g.login.to_string()).filter(|l| !l.is_empty()),
         repo: None,
@@ -148,6 +158,7 @@ pub fn build(
             longest_after_push: longest_streak(&days, today, |d| d.after_push),
         },
         over_limit_days: days.iter().filter(|d| d.over_limit).map(|d| d.date.clone()).collect(),
+        over_warning_days: days.iter().filter(|d| d.over_warning).map(|d| d.date.clone()).collect(),
         days,
     }
 }
@@ -219,6 +230,7 @@ mod tests {
             level: 0,
             level_after_push: 0,
             over_limit: false,
+            over_warning: false,
         }
     }
 

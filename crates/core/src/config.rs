@@ -9,12 +9,15 @@ use serde::{Deserialize, Serialize};
 use crate::error::AppError;
 
 pub const DEFAULT_MAX_PER_DAY: u32 = 25;
+pub const DEFAULT_WARN_PER_DAY: u32 = 0;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
     /// Most contributions on one day: everything GitHub shows plus unpushed commits. 0 turns the limit off.
     pub max_per_day: u32,
+    /// A softer threshold below the limit: going past it still commits, with a warning. 0 turns it off.
+    pub warn_per_day: u32,
     /// Author emails that count as you in every repo, besides each repo's own `user.email`.
     pub emails: Vec<String>,
     /// Work-tree roots included in day and heatmap views.
@@ -23,7 +26,7 @@ pub struct Config {
 
 impl Default for Config {
     fn default() -> Self {
-        Config { max_per_day: DEFAULT_MAX_PER_DAY, emails: Vec::new(), repos: Vec::new() }
+        Config { max_per_day: DEFAULT_MAX_PER_DAY, warn_per_day: DEFAULT_WARN_PER_DAY, emails: Vec::new(), repos: Vec::new() }
     }
 }
 
@@ -64,6 +67,11 @@ pub fn cache_dir() -> Result<PathBuf, AppError> {
 }
 
 impl Config {
+    /// The warning only means something below an active limit (or on its own when the limit is off).
+    pub fn warn_active(&self) -> bool {
+        self.warn_per_day > 0 && (self.max_per_day == 0 || self.warn_per_day < self.max_per_day)
+    }
+
     pub fn load() -> Result<Config, AppError> {
         let path = config_path()?;
         match fs::read_to_string(&path) {

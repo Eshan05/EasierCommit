@@ -22,9 +22,14 @@ pub struct Gathered {
 }
 
 impl Gathered {
+    /// The warning threshold in effect: off when it is not below the limit.
+    pub fn warn_per_day(&self) -> u32 {
+        if self.config.warn_active() { self.config.warn_per_day } else { 0 }
+    }
+
     pub fn heatmap(&self, from: NaiveDate, to: NaiveDate) -> Heatmap {
         let github = self.github.as_ref().map(|g| GithubCounts { login: &g.login, days: &g.days });
-        heatmap::build(from, to, Local::now().date_naive(), github, &self.repos, self.config.max_per_day)
+        heatmap::build(from, to, Local::now().date_naive(), github, &self.repos, self.config.max_per_day, self.warn_per_day())
     }
 }
 
