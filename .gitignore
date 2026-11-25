@@ -15,3 +15,6 @@ dist
 
 .claude
 # Really needs a newdir?
+# Tool output
+.playwright-mcp/
+*.tsbuildinfo
