@@ -1,0 +1,22 @@
+[package]
+name = "easiercommit-cli"
+version = "0.1.0"
+description = "ec: granular, optionally backdated commits from the command line"
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[[bin]]
+name = "ec"
+path = "src/main.rs"
+
+[dependencies]
+easiercommit-core = { workspace = true, features = ["github"] }
+serde.workspace = true
+serde_json.workspace = true
+clap = { version = "4", features = ["derive", "env"] }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+toml = "1"
+# Already in the tree through clap: colour for terminals, stripped for pipes and NO_COLOR.
+anstream = "1"
+anstyle = "1"
