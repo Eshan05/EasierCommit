@@ -15,8 +15,9 @@ easiercommit-core = { workspace = true, features = ["github"] }
 serde.workspace = true
 serde_json.workspace = true
 clap = { version = "4", features = ["derive", "env"] }
-chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std", "serde"] }
 toml = "1"
+tempfile = "3"
 # Already in the tree through clap: colour for terminals, stripped for pipes and NO_COLOR.
 anstream = "1"
 anstyle = "1"

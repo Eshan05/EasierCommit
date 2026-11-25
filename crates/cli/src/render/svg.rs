@@ -28,12 +28,17 @@ fn palette(colors: &[&str; 5], prefix: &str) -> String {
 /// A GitHub-style calendar. The root's class picks the state drawn: `after` (default) shows each day after a push,
 /// with projected days outlined dashed, days past the warning outlined amber and days over the limit outlined red; `now` shows GitHub as it is.
 pub fn heatmap(map: &Heatmap) -> String {
+    heatmap_with_sources(map, "")
+}
+
+pub fn heatmap_with_sources(map: &Heatmap, sources: &str) -> String {
     let grid = grid(map);
     // Wide enough for the legend even when the window is only a few weeks.
     let width = (LEFT + grid.weeks * STEP + 4).max(LEFT + if map.warn_per_day > 0 { 270 } else { 170 });
     let legend_y = TOP + 7 * STEP + 10;
     let key_y = legend_y + STEP + 4;
-    let height = key_y + CELL + 6;
+    let source_lines: Vec<_> = sources.trim().split(" · ").filter(|s| !s.is_empty()).collect();
+    let height = key_y + CELL + 6 + source_lines.len() * STEP;
     let mut svg = String::new();
     let _ = write!(
         svg,
@@ -54,6 +59,11 @@ pub fn heatmap(map: &Heatmap) -> String {
         palette(&LIGHT, ".ec-heatmap"),
         palette(&DARK, ".ec-heatmap"),
     );
+
+    for (index, source) in source_lines.iter().enumerate() {
+        let _ = write!(svg, "<text x=\"0\" y=\"{}\">{}</text>",
+            key_y + CELL + (index + 1) * STEP, escape(source));
+    }
 
     for (week, label) in &grid.months {
         let _ = write!(svg, "<text x=\"{}\" y=\"{}\">{label}</text>", LEFT + week * STEP, TOP - 6);

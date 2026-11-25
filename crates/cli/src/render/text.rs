@@ -90,14 +90,19 @@ pub fn summary(map: &Heatmap) -> String {
     match map.max_per_day {
         0 => text.push_str("no daily limit\n"),
         max if map.over_limit_days.is_empty() => {
-            let _ = writeln!(text, "limit {max}/day · no day over it");
+            let label = if t.cached_unverified > 0 { "no verified day over it" } else { "no day over it" };
+            let _ = writeln!(text, "limit {max}/day · {label}");
         }
         max => {
             let _ = writeln!(text, "limit {max}/day · over on {}", map.over_limit_days.join(", "));
         }
     }
     if map.warn_per_day > 0 {
-        let days = if map.over_warning_days.is_empty() { "no day past it".to_string() } else { format!("past on {}", map.over_warning_days.join(", ")) };
+        let days = if map.over_warning_days.is_empty() {
+            if t.cached_unverified > 0 { "no verified day past it" } else { "no day past it" }.to_string()
+        } else {
+            format!("past on {}", map.over_warning_days.join(", "))
+        };
         let _ = writeln!(text, "warning {}/day · {days}", map.warn_per_day);
     }
     let s = &map.streaks;
@@ -106,7 +111,7 @@ pub fn summary(map: &Heatmap) -> String {
         let _ = write!(text, " · after push {} (longest {})", s.current_after_push, s.longest_after_push);
     }
     text.push('\n');
-    let notable: Vec<_> = map.days.iter().filter(|d| d.unpushed > 0 || d.over_limit || d.over_warning).collect();
+    let notable: Vec<_> = map.days.iter().filter(|d| super::notable_day(d)).collect();
     if !notable.is_empty() {
         text.push('\n');
         for day in notable {

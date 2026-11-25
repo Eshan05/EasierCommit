@@ -5,7 +5,7 @@ use easiercommit_core::heatmap::Heatmap;
 use serde::Serialize;
 
 use super::svg::{self, escape};
-use super::{describe, projected};
+use super::{describe, notable_day};
 
 /// One commit as the page lists it under a clicked day.
 #[derive(Serialize)]
@@ -21,7 +21,7 @@ pub struct DayCommit {
 
 /// A self-contained page: summary numbers, the calendar with a Now / After push switch, the days that change, and
 /// the commits of any day you click.
-pub fn heatmap(map: &Heatmap, warnings: &[String], commits: &BTreeMap<String, Vec<DayCommit>>) -> String {
+pub fn heatmap(map: &Heatmap, warnings: &[String], commits: &BTreeMap<String, Vec<DayCommit>>, sources: &str) -> String {
     let t = &map.totals;
     let source = match (&map.github_login, map.source) {
         _ if map.repo.is_some() => format!("{} only, from its git history", map.repo.as_deref().map(escape).unwrap_or_default()),
@@ -44,7 +44,7 @@ pub fn heatmap(map: &Heatmap, warnings: &[String], commits: &BTreeMap<String, Ve
     };
 
     let mut rows = String::new();
-    for day in map.days.iter().filter(|d| projected(d) || d.unpushed > 0 || d.over_limit || d.over_warning) {
+    for day in map.days.iter().filter(|d| notable_day(d)) {
         let class = if day.over_limit {
             " class=\"over\""
         } else if day.over_warning {
@@ -79,6 +79,9 @@ pub fn heatmap(map: &Heatmap, warnings: &[String], commits: &BTreeMap<String, Ve
     // Inside <script>, `<` is the only character that can end the element early; JSON allows it escaped.
     let commits_json = serde_json::to_string(commits).unwrap_or_else(|_| "{}".into()).replace('<', "\\u003c");
     let notes: String = warnings.iter().map(|w| format!("<p class=\"warn\">{}</p>", escape(w))).collect();
+    let cached_notes = super::cached_notes(t.cached_pushed, t.cached_unverified);
+    let cached_notes = if cached_notes.is_empty() { String::new() } else { format!("<p class=\"warn\">{}</p>", escape(&cached_notes)) };
+    let sources = if sources.is_empty() { String::new() } else { format!("<p class=\"muted\">{}</p>", escape(sources.trim())) };
 
     format!(
         r#"<!doctype html>
@@ -128,7 +131,7 @@ tr.warned td {{ color:var(--amber); }}
 <main>
 <h1>Contributions {from} to {to}</h1>
 <div class="muted">{source}</div>
-{notes}
+{sources}{notes}{cached_notes}
 <div class="stats">
 <div class="stat"><span class="muted">Now</span><b>{base}</b></div>
 <div class="stat"><span class="muted">Unpushed</span><b>{unpushed}</b><span class="muted">{counted} will count</span></div>

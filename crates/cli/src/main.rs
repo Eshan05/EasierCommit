@@ -3,6 +3,7 @@
 mod cmd;
 mod gather;
 mod output;
+mod peers;
 mod render;
 mod style;
 
@@ -42,7 +43,7 @@ pub struct RepoArg {
 /// For the commands that ask GitHub: commit (the daily limit), day, heatmap and unpushed (which repos are forks).
 #[derive(clap::Args)]
 pub struct Network {
-    /// Never ask GitHub; count your pushed local commits instead of GitHub's numbers.
+    /// Use known pushed history instead of GitHub counts and use cached peer inventories.
     #[arg(long, env = "EASIERCOMMIT_OFFLINE", value_parser = clap::builder::FalseyValueParser::new())]
     pub offline: bool,
 }
@@ -67,11 +68,22 @@ enum Command {
         #[command(subcommand)]
         action: cmd::repos::Action,
     },
+    /// Exchange repository activity over SSH.
+    Peer {
+        #[command(subcommand)]
+        action: PeerAction,
+    },
     /// Show or change settings such as the daily limit.
     Config {
         #[command(subcommand)]
         action: cmd::config::Action,
     },
+}
+
+#[derive(Subcommand)]
+enum PeerAction {
+    /// Print a versioned, local-only inventory of the registered repositories.
+    Snapshot,
 }
 
 fn main() -> ExitCode {
@@ -84,7 +96,7 @@ fn main() -> ExitCode {
         Command::Heatmap(args) => Some(&args.at),
         Command::Unpushed(args) => Some(&args.at),
         Command::Repos { action: cmd::repos::Action::Add { at, .. } } => Some(at),
-        Command::Repos { .. } | Command::Config { .. } => None,
+        Command::Repos { .. } | Command::Config { .. } | Command::Peer { .. } => None,
     };
     if at.is_none() && cli.repo.is_some() {
         // Accepting it would suggest it changed something.
@@ -102,6 +114,7 @@ fn main() -> ExitCode {
         Command::Unpushed(args) => cmd::unpushed::run(&globals, args, &out),
         Command::Repos { action } => cmd::repos::run(&globals.repo, action, &out),
         Command::Config { action } => cmd::config::run(action, &out),
+        Command::Peer { action: PeerAction::Snapshot } => peers::export().map(|json| println!("{json}")),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,

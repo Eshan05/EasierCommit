@@ -9,6 +9,7 @@ use serde::Serialize;
 
 use crate::gather::{gather_repos, Scope};
 use crate::output::{warn, Output};
+use crate::peers::{self, Placement, Placements, Status};
 use crate::style::{pad, paint, BOLD, BRANCH, DIM, GOOD, NAME, SHA, WARN, BAD};
 use crate::Globals;
 
@@ -23,23 +24,28 @@ pub struct Args {
 
     #[command(flatten)]
     network: crate::Network,
+
+    #[command(flatten)]
+    peer: peers::PeerArgs,
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct Report {
+struct Report<'a> {
     /// Unpushed commits by you, in every repository.
     total: usize,
     /// The ones GitHub will count once pushed.
     counted: usize,
-    repos: Vec<Repo>,
+    repos: Vec<Repo<'a>>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    peers: Vec<Status>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     warnings: Vec<String>,
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct Repo {
+struct Repo<'a> {
     repo: String,
     name: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -47,17 +53,19 @@ struct Repo {
     /// Why nothing here counts after a push, when that holds for the whole repository.
     #[serde(skip_serializing_if = "Option::is_none")]
     not_counted: Option<String>,
-    commits: Vec<Commit>,
+    commits: Vec<Commit<'a>>,
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct Commit {
+struct Commit<'a> {
     sha: String,
     date: String,
     subject: String,
     /// Local branches holding the commit.
     branches: Vec<String>,
+    #[serde(skip_serializing_if = "<[Placement]>::is_empty")]
+    placements: &'a [Placement],
     /// GitHub will count it once pushed.
     counts: bool,
     /// Why it will not count.
@@ -67,33 +75,40 @@ struct Commit {
 
 pub fn run(globals: &Globals, args: Args, out: &Output) -> Result<(), AppError> {
     let scope = if args.only_repo { Scope::CurrentRepo } else { Scope::Everything };
-    let gathered = gather_repos(&globals.repo, scope, args.network.offline)?;
+    let gathered = gather_repos(&globals.repo, scope, args.network.offline, args.peer.mode(args.network.offline))?;
     warn(&gathered.warnings);
 
-    let mut repos: Vec<Repo> = gathered.repos.iter().filter_map(unpushed).collect();
+    let placements = (!gathered.peers.is_empty()).then_some(&gathered.placements);
+    let mut repos: Vec<_> = gathered.repos.iter().filter_map(|repo| unpushed(repo, placements)).collect();
     repos.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()).then_with(|| a.repo.cmp(&b.repo)));
     let report = Report {
         total: repos.iter().map(|r| r.commits.len()).sum(),
         counted: repos.iter().flat_map(|r| &r.commits).filter(|c| c.counts).count(),
         repos,
         warnings: gathered.warnings,
+        peers: gathered.peers,
     };
     out.emit(&report, || render(&report));
     Ok(())
 }
 
-fn unpushed(activity: &RepoActivity) -> Option<Repo> {
+fn unpushed<'a>(activity: &RepoActivity, placements: Option<&'a Placements>) -> Option<Repo<'a>> {
     let mut commits: Vec<_> = activity.commits.iter().filter(|c| !c.pushed).collect();
     if commits.is_empty() {
         return None;
     }
     commits.sort_by(|a, b| b.date.cmp(&a.date));
-    let branches = branches_of(Path::new(&activity.repo));
+    let branches = placements.is_none().then(|| branches_of(Path::new(&activity.repo)));
     let default = activity.default_branch.as_deref();
     let commits = commits
         .into_iter()
         .map(|c| {
-            let on: Vec<String> = branches.get(&c.sha).cloned().unwrap_or_default();
+            let locations = placements.map(|map| peers::locations(map, &activity.repo, &c.sha)).unwrap_or_default();
+            let on = match &branches {
+                Some(branches) => branches.get(&c.sha).cloned().unwrap_or_default(),
+                None => locations.iter().flat_map(|p| p.branches.iter().cloned())
+                    .collect::<std::collections::BTreeSet<_>>().into_iter().collect(),
+            };
             let why_not = (!c.counts_after_push).then(|| {
                 if let Some(reason) = &activity.not_counted {
                     reason.clone()
@@ -110,6 +125,7 @@ fn unpushed(activity: &RepoActivity) -> Option<Repo> {
                 date: c.date.clone(),
                 subject: c.subject.clone(),
                 branches: on,
+                placements: locations,
                 counts: c.counts_after_push,
                 why_not,
             }
@@ -126,7 +142,7 @@ fn unpushed(activity: &RepoActivity) -> Option<Repo> {
 
 /// Full SHA → local branches whose unpushed part holds it. Two git calls: the unpushed commits with their parents,
 /// and the branch tips; each branch is then walked back in memory until it reaches pushed history.
-fn branches_of(top: &Path) -> BTreeMap<String, Vec<String>> {
+pub(crate) fn branches_of(top: &Path) -> BTreeMap<String, Vec<String>> {
     let graph = run_git(top, &["rev-list", "--branches", "--not", "--remotes", "--parents"]).unwrap_or_default();
     let parents: HashMap<&str, Vec<&str>> = graph
         .lines()
@@ -166,8 +182,8 @@ fn branch_label(branches: &[String], default: Option<&str>) -> String {
     }
 }
 
-fn render(report: &Report) -> String {
-    let mut text = String::new();
+fn render(report: &Report<'_>) -> String {
+    let mut text = peers::summary(&report.peers);
     if report.total == 0 {
         text.push_str("No unpushed commits by you.\n");
         return text;
@@ -202,7 +218,20 @@ fn render(report: &Report) -> String {
             })
             .collect();
         let labels: Vec<String> =
-            repo.commits.iter().map(|c| branch_label(&c.branches, repo.default_branch.as_deref())).collect();
+            repo.commits.iter().map(|c| {
+                if c.placements.is_empty() {
+                    branch_label(&c.branches, repo.default_branch.as_deref())
+                } else {
+                    c.placements.iter().map(|p| {
+                        if p.branches.is_empty() {
+                            p.machine.clone()
+                        } else {
+                            format!("{}/{}", p.machine, branch_label(&p.branches, repo.default_branch.as_deref()))
+                        }
+                    })
+                        .collect::<Vec<_>>().join("; ")
+                }
+            }).collect();
         let branch_width = labels.iter().map(|l| l.chars().count()).max().unwrap_or(0);
         let state_width = states.iter().map(String::len).max().unwrap_or(0);
         for ((c, state), branches) in repo.commits.iter().zip(&states).zip(&labels) {

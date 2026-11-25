@@ -204,3 +204,96 @@ mod tests {
         assert_eq!(github_slug("https://github.com/o/r\") { x }"), None, "only safe names reach a query");
     }
 }
+
+/// A cached commit whose reachability on the GitHub default branch is in question.
+pub struct ReachabilityQuery<'a> {
+    pub slug: &'a str,
+    pub branch: &'a str,
+    pub sha: &'a str,
+}
+
+#[derive(Clone, Copy)]
+pub enum Reachability {
+    OnDefaultBranch,
+    Absent,
+    Unknown,
+}
+
+/// Verify cached claims without fetching Git refs or persisting the result. An absent object in a visible
+/// repository cannot be on its default branch. GitHub comparison queries for missing objects can fail the
+/// entire request, so compare only known commits.
+pub fn default_branch_reachability(queries: &[ReachabilityQuery<'_>]) -> Vec<Reachability> {
+    let mut results = vec![Reachability::Unknown; queries.len()];
+    if queries.is_empty() {
+        return results;
+    }
+    let Ok(session) = session() else { return results };
+    for (queries, results) in queries.chunks(25).zip(results.chunks_mut(25)) {
+        check_reachability_batch(&session, queries, results);
+    }
+    results
+}
+
+fn check_reachability_batch(
+    session: &super::Session,
+    queries: &[ReachabilityQuery<'_>],
+    results: &mut [Reachability],
+) {
+    use std::fmt::Write;
+
+    let repo = |index: usize, query: &ReachabilityQuery<'_>| {
+        query.slug.split_once('/').map(|(owner, name)| {
+            format!("r{index}:repository(owner:{},name:{})", serde_json::json!(owner), serde_json::json!(name))
+        })
+    };
+    let default_matches = |node: &serde_json::Value, query: &ReachabilityQuery<'_>| {
+        let branch = &node["defaultBranchRef"];
+        branch["name"].as_str() == Some(query.branch) && branch["target"]["oid"].is_string()
+    };
+
+    let mut objects = String::from("{");
+    for (i, query) in queries.iter().enumerate() {
+        if let Some(repo) = repo(i, query) {
+            let _ = write!(objects, " {repo} {{ defaultBranchRef {{ name target {{ oid }} }} object(oid:{}) {{ oid __typename }} }}", serde_json::json!(query.sha));
+        }
+    }
+    objects.push('}');
+    let Ok(objects) = session.graphql(&objects) else { return };
+
+    let mut compare = String::from("{");
+    let mut candidates = Vec::new();
+    for (i, query) in queries.iter().enumerate() {
+        let node = &objects["data"][format!("r{i}")];
+        if !default_matches(node, query) {
+            continue;
+        }
+        match node.get("object") {
+            Some(serde_json::Value::Null) => results[i] = Reachability::Absent,
+            Some(object) if object["oid"].as_str() == Some(query.sha) && object["__typename"] == "Commit" => {
+                if let Some(repo) = repo(i, query) {
+                    let _ = write!(compare, " {repo} {{ defaultBranchRef {{ name target {{ oid }} compare(headRef:{}) {{ status headTarget {{ oid }} }} }} }}", serde_json::json!(query.sha));
+                    candidates.push(i);
+                }
+            }
+            _ => {}
+        }
+    }
+    if candidates.is_empty() {
+        return;
+    }
+    compare.push('}');
+    let Ok(compared) = session.graphql_partial(&compare) else { return };
+    for i in candidates {
+        let node = &compared["data"][format!("r{i}")];
+        let comparison = &node["defaultBranchRef"]["compare"];
+        if !default_matches(node, &queries[i]) || comparison["headTarget"]["oid"].as_str() != Some(queries[i].sha) {
+            continue;
+        }
+        // GitHub compares the default branch (base) to the cached commit (head).
+        results[i] = match comparison["status"].as_str() {
+            Some("BEHIND" | "IDENTICAL") => Reachability::OnDefaultBranch,
+            Some("AHEAD" | "DIVERGED") => Reachability::Absent,
+            _ => Reachability::Unknown,
+        };
+    }
+}
