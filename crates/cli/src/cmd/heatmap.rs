@@ -6,13 +6,14 @@ use easiercommit_core::error::AppError;
 use std::collections::BTreeMap;
 
 use easiercommit_core::activity::RepoActivity;
-use easiercommit_core::heatmap::Heatmap;
+use easiercommit_core::heatmap::{CachedCommit, CachedCommits, Heatmap};
 use serde::Serialize;
 
 use crate::gather::{gather, Scope};
 use crate::output::{deliver, to_json, to_toml, warn, Format};
 use crate::render;
 use crate::render::html::DayCommit;
+use crate::peers::{self, Placements, Status};
 use crate::Globals;
 
 /// Longest window one heatmap draws; a few years still reads, more does not.
@@ -62,6 +63,9 @@ pub struct Args {
 
     #[command(flatten)]
     network: crate::Network,
+
+    #[command(flatten)]
+    peer: peers::PeerArgs,
 }
 
 #[derive(Serialize)]
@@ -71,26 +75,32 @@ struct Report<'a> {
     heatmap: &'a Heatmap,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     warnings: &'a Vec<String>,
+    #[serde(skip_serializing_if = "<[Status]>::is_empty")]
+    peers: &'a [Status],
 }
 
 /// Every commit in the window, by day, for the page's day panel.
-fn day_commits(repos: &[RepoActivity], map: &Heatmap) -> BTreeMap<String, Vec<DayCommit>> {
+fn day_commits(repos: &[RepoActivity], map: &Heatmap, placements: &Placements, cached: &CachedCommits) -> BTreeMap<String, Vec<DayCommit>> {
     let mut days: BTreeMap<String, Vec<DayCommit>> = BTreeMap::new();
     for repo in repos {
+        let cached = cached.get(&repo.repo);
         for c in &repo.commits {
             let day = c.day();
             if day < map.from.as_str() || day > map.to.as_str() {
                 continue;
             }
+            let sources = peers::label(peers::locations(placements, &repo.repo, &c.sha));
             days.entry(day.to_string()).or_default().push(DayCommit {
-                repo: repo.name.clone(),
+                repo: if sources.is_empty() { repo.name.clone() } else { format!("{} [{sources}]", repo.name) },
                 sha: c.sha.chars().take(7).collect(),
                 time: c.date.get(11..16).unwrap_or("").to_string(),
                 subject: c.subject.clone(),
-                state: match (c.pushed, c.counts_after_push) {
-                    (true, _) => "pushed",
-                    (false, true) => "unpushed, will count",
-                    (false, false) => "unpushed, won't count",
+                state: match (cached.and_then(|states| states.get(&c.sha)), c.pushed, c.counts_after_push) {
+                    (Some(CachedCommit::Pushed), _, _) => "on GitHub, contribution status unknown",
+                    (Some(CachedCommit::Unverified), _, _) => "cached, unverified",
+                    (_, true, _) => "pushed",
+                    (_, false, true) => "unpushed, will count",
+                    (_, false, false) => "unpushed, won't count",
                 },
             });
         }
@@ -128,7 +138,7 @@ fn window(args: &Args) -> Result<(NaiveDate, NaiveDate), AppError> {
 pub fn run(globals: &Globals, args: Args) -> Result<(), AppError> {
     let (from, to) = window(&args)?;
     let scope = if args.only_repo { Scope::CurrentRepo } else { Scope::Everything };
-    let mut gathered = gather(&globals.repo, scope, args.network.offline, args.refresh, from, to)?;
+    let mut gathered = gather(&globals.repo, scope, args.network.offline, args.refresh, from, to, args.peer.mode(args.network.offline))?;
     warn(&gathered.warnings);
     if args.only_repo {
         gathered.config.max_per_day = 0;
@@ -140,16 +150,17 @@ pub fn run(globals: &Globals, args: Args) -> Result<(), AppError> {
     }
     let file = args.output.as_deref();
     let format = Format::pick(args.format, file, globals.json);
-    let report = Report { heatmap: &map, warnings: &gathered.warnings };
+    let report = Report { heatmap: &map, warnings: &gathered.warnings, peers: &gathered.peers };
+    let sources = peers::summary(&gathered.peers);
 
     let text = match format {
         Format::Json => to_json(&report),
         Format::Toml => to_toml(&report)?,
-        Format::Svg => render::svg::heatmap(&map),
-        Format::Html => render::html::heatmap(&map, &gathered.warnings, &day_commits(&gathered.repos, &map)),
+        Format::Svg => render::svg::heatmap_with_sources(&map, &sources),
+        Format::Html => render::html::heatmap(&map, &gathered.warnings, &day_commits(&gathered.repos, &map, &gathered.placements, &gathered.cached_commits), &sources),
         Format::Text => {
             let color = file.is_none() && std::io::stdout().is_terminal() && std::env::var_os("NO_COLOR").is_none();
-            render::text::heatmap(&map, color)
+            sources + &render::text::heatmap(&map, color)
         }
     };
     deliver(&text, file)?;

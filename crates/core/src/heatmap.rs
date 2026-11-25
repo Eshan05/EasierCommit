@@ -7,6 +7,20 @@ use serde::Serialize;
 
 use crate::activity::RepoActivity;
 
+/// This report's verification of commits previously seen in a cached peer snapshot.
+#[derive(Debug, Clone, Copy, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum CachedCommit {
+    Pushed,
+    Unverified,
+}
+
+pub type CachedCommits = BTreeMap<String, BTreeMap<String, CachedCommit>>;
+
+pub fn is_zero(value: &u32) -> bool {
+    *value == 0
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HeatDay {
@@ -22,6 +36,10 @@ pub struct HeatDay {
     pub unpushed: u32,
     /// The unpushed commits GitHub should count once pushed (default branch, repo has a remote).
     pub unpushed_counted: u32,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub cached_pushed: u32,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub cached_unverified: u32,
     pub after_push: i64,
     /// 0–4 like GitHub's colours, from quartiles of this window's non-zero `base` counts.
     pub level: u8,
@@ -38,6 +56,10 @@ pub struct Totals {
     pub base: i64,
     pub unpushed: u32,
     pub unpushed_counted: u32,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub cached_pushed: u32,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub cached_unverified: u32,
     pub after_push: i64,
 }
 
@@ -88,18 +110,30 @@ pub fn build(
     today: NaiveDate,
     github: Option<GithubCounts>,
     repos: &[RepoActivity],
+    cached: &CachedCommits,
     max_per_day: u32,
     warn_per_day: u32,
 ) -> Heatmap {
     let mut unpushed: BTreeMap<&str, (u32, u32)> = BTreeMap::new();
     let mut pushed_local: BTreeMap<&str, i64> = BTreeMap::new();
-    for commit in repos.iter().flat_map(|r| &r.commits) {
-        if commit.pushed {
-            *pushed_local.entry(commit.day()).or_default() += 1;
-        } else {
-            let entry = unpushed.entry(commit.day()).or_default();
-            entry.0 += 1;
-            entry.1 += u32::from(commit.counts_after_push);
+    let mut cached_by_day: BTreeMap<&str, (u32, u32)> = BTreeMap::new();
+    for repo in repos {
+        let cached = cached.get(&repo.repo);
+        for commit in &repo.commits {
+            let day = commit.day();
+            match cached.and_then(|states| states.get(&commit.sha)) {
+                Some(CachedCommit::Pushed) => {
+                    cached_by_day.entry(day).or_default().0 += 1;
+                    *pushed_local.entry(day).or_default() += 1;
+                }
+                Some(CachedCommit::Unverified) => cached_by_day.entry(day).or_default().1 += 1,
+                None if commit.pushed => *pushed_local.entry(day).or_default() += 1,
+                None => {
+                    let entry = unpushed.entry(day).or_default();
+                    entry.0 += 1;
+                    entry.1 += u32::from(commit.counts_after_push);
+                }
+            }
         }
     }
 
@@ -110,7 +144,8 @@ pub fn build(
             let key = date.to_string();
             let github_count = github.as_ref().map(|g| g.days.get(&key).copied().unwrap_or(0));
             let base = github_count.unwrap_or_else(|| pushed_local.get(key.as_str()).copied().unwrap_or(0));
-            let (all, counted) = unpushed.get(key.as_str()).copied().unwrap_or((0, 0));
+            let (all, counted) = unpushed.get(key.as_str()).copied().unwrap_or_default();
+            let (cached_pushed, cached_unverified) = cached_by_day.get(key.as_str()).copied().unwrap_or_default();
             let after_push = base + i64::from(counted);
             HeatDay {
                 weekday: date.weekday().num_days_from_sunday() as u8,
@@ -118,11 +153,13 @@ pub fn build(
                 base,
                 unpushed: all,
                 unpushed_counted: counted,
+                cached_pushed,
+                cached_unverified,
                 after_push,
                 level: 0,
                 level_after_push: 0,
-                over_limit: max_per_day > 0 && after_push > i64::from(max_per_day),
-                over_warning: warn_per_day > 0
+                over_limit: cached_unverified == 0 && max_per_day > 0 && after_push > i64::from(max_per_day),
+                over_warning: cached_unverified == 0 && warn_per_day > 0
                     && after_push > i64::from(warn_per_day)
                     && !(max_per_day > 0 && after_push > i64::from(max_per_day)),
                 date: key,
@@ -139,6 +176,8 @@ pub fn build(
         base: days.iter().map(|d| d.base).sum(),
         unpushed: days.iter().map(|d| d.unpushed).sum(),
         unpushed_counted: days.iter().map(|d| d.unpushed_counted).sum(),
+        cached_pushed: days.iter().map(|d| d.cached_pushed).sum(),
+        cached_unverified: days.iter().map(|d| d.cached_unverified).sum(),
         after_push: days.iter().map(|d| d.after_push).sum(),
     };
     Heatmap {
@@ -226,6 +265,8 @@ mod tests {
             base,
             unpushed: 0,
             unpushed_counted: 0,
+            cached_pushed: 0,
+            cached_unverified: 0,
             after_push,
             level: 0,
             level_after_push: 0,

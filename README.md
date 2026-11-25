@@ -75,6 +75,60 @@ Vue + Tauri application. It combines source-control scanning, commit planning, a
 | `ec repos` | Choose which repos are included |
 | `ec config` | Daily limit, warning threshold and author emails |
 
+## Cross-machine CLI reports
+
+Install the same `ec` build on each machine. On each peer, use `ec repos list`
+to check coverage and register every repository you want to include with
+`ec repos add <path>`. Each peer uses its own Git author and configured email
+aliases to identify your commits. A peer exports its registered repos regardless
+of its SSH session's working directory.
+
+Set up a key-authenticated OpenSSH host alias with a verified host key. Any SSH
+transport works, including a Tailcat `ProxyCommand`. Confirm that
+`ssh <alias> ec peer snapshot --json` works in a non-interactive shell. On the
+reporting machine, find the settings file with `ec config show` and add a table
+for each peer:
+
+```toml
+[peers.windows]
+host = "tailcat-windows"
+# Optional when the alias is in the normal OpenSSH config:
+ssh_config = "/absolute/path/to/ssh/config"
+```
+
+`ec unpushed`, `ec day`, and `ec heatmap` refresh configured peers in
+parallel, with a 35-second deadline per peer. If a peer is unreachable or
+returns an incomplete inventory, the report marks its last complete snapshot
+as cached and shows its age. A peer with neither a live inventory nor a cache
+is marked unavailable. A first, incomplete response is labeled partial and is
+not saved. Use `--require-live` to fail unless every peer reports live,
+`--offline` for saved inventories and known pushed history without network
+calls, or `--local` to report on this machine alone. `--only-repo` stays local.
+JSON reports include peer status, observation time, and age when available.
+
+When `ec day` or `ec heatmap` uses a cached peer inventory, the Mac checks
+whether each cached commit that could add a contribution has reached its
+GitHub default branch. A commit already on GitHub is excluded from the
+after-push addition even if its contribution has still to appear on GitHub.
+An unverified cached commit is listed separately and leaves that day's limit
+status unknown. Offline mode runs no GitHub checks, so those commits remain
+unverified.
+
+Matching GitHub push destinations are grouped by normalized owner and repo
+name, and their commits by full SHA. A local remote-tracking ref on any copy
+is evidence that a shared commit was pushed. Branch locations stay attached
+to their machine in the unpushed report. Repos without a recognized GitHub
+destination retain separate identities. Run Git's normal fetch workflow on
+each machine when you need up-to-date remote-tracking refs. GitHub's contribution
+baseline is fetched once by the reporting machine using its active account.
+
+The SSH command exports commit subjects, timestamps, SHAs, branch names and
+repository identifiers. It leaves out source files, raw remote URLs, and local
+checkout paths. Last successful inventories are stored under `peers/` in the
+CLI cache directory. Install peers only where you want this metadata shared.
+Cross-machine reporting does not change desktop behavior or `ec commit`'s
+local commit guard.
+
 ## ⚙️ Setup
 
 ### Prerequisites

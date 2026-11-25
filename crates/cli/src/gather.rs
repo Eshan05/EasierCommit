@@ -1,6 +1,7 @@
 //! Collects what the day, heatmap and limit views need: every registered repo (plus the current one), scanned in
 //! parallel through the per-repo cache, and GitHub's counts through the per-day cache.
 
+use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 use std::thread;
@@ -11,14 +12,21 @@ use easiercommit_core::config::{cache_dir, Config};
 use easiercommit_core::error::AppError;
 use easiercommit_core::git::repo::repo_root;
 use easiercommit_core::github::contributions::{day_counts, invalidate_days, DayCounts};
-use easiercommit_core::github::repos::{forks, github_slug, remote_host};
-use easiercommit_core::heatmap::{self, GithubCounts, Heatmap};
+use easiercommit_core::github::repos::{
+    default_branch_reachability, forks, github_slug, remote_host, Reachability, ReachabilityQuery,
+};
+use easiercommit_core::heatmap::{self, CachedCommit, CachedCommits, GithubCounts, Heatmap};
+
+use crate::peers::{self, Mode, Placements, Status};
 
 pub struct Gathered {
     pub config: Config,
     pub repos: Vec<RepoActivity>,
     pub github: Option<DayCounts>,
     pub warnings: Vec<String>,
+    pub peers: Vec<Status>,
+    pub placements: Placements,
+    pub cached_commits: CachedCommits,
 }
 
 impl Gathered {
@@ -29,7 +37,7 @@ impl Gathered {
 
     pub fn heatmap(&self, from: NaiveDate, to: NaiveDate) -> Heatmap {
         let github = self.github.as_ref().map(|g| GithubCounts { login: &g.login, days: &g.days });
-        heatmap::build(from, to, Local::now().date_naive(), github, &self.repos, self.config.max_per_day, self.warn_per_day())
+        heatmap::build(from, to, Local::now().date_naive(), github, &self.repos, &self.cached_commits, self.config.max_per_day, self.warn_per_day())
     }
 }
 
@@ -39,10 +47,11 @@ pub enum Scope {
     Everything,
     /// The current repo's own git history. GitHub has no cheap per-repo daily count, so it is not asked.
     CurrentRepo,
+    Registered,
 }
 
-pub fn gather(repo_arg: &str, scope: Scope, offline: bool, refresh: bool, from: NaiveDate, to: NaiveDate) -> Result<Gathered, AppError> {
-    let Gathered { config, repos, mut warnings, .. } = gather_repos(repo_arg, scope, offline)?;
+pub fn gather(repo_arg: &str, scope: Scope, offline: bool, refresh: bool, from: NaiveDate, to: NaiveDate, mode: Mode) -> Result<Gathered, AppError> {
+    let mut gathered = gather_repos(repo_arg, scope, offline, mode)?;
     let cache = cache_dir()?;
     let github = if offline || scope == Scope::CurrentRepo {
         None
@@ -58,23 +67,85 @@ pub fn gather(repo_arg: &str, scope: Scope, offline: bool, refresh: bool, from: 
             Ok(Some(counts)) => Some(counts),
             Ok(None) => Some(DayCounts { login: String::new(), days: Default::default(), cached_days: 0, fetched_days: 0 }),
             Err(e) => {
-                warnings.push(format!("GitHub counts unavailable ({e}); counting your pushed local commits instead"));
+                gathered.warnings.push(format!("GitHub counts unavailable ({e}); counting known pushed commits instead"));
                 None
             }
         }
     };
-    Ok(Gathered { config, repos, github, warnings })
+    gathered.github = github;
+    // Read the GitHub total before checking reachability. A push between those requests can make the
+    // total lag, but cannot make an earlier "absent" result get added to a newer total.
+    gathered.cached_commits = reconcile_cached(&gathered, from, to, !offline);
+    Ok(gathered)
+}
+
+fn reconcile_cached(gathered: &Gathered, from: NaiveDate, to: NaiveDate, online: bool) -> CachedCommits {
+    let cached_peers: BTreeSet<_> = gathered.peers.iter().filter_map(Status::cached_name).collect();
+    if cached_peers.is_empty() {
+        return CachedCommits::new();
+    }
+    let from = from.to_string();
+    let to = to.to_string();
+    let mut states = CachedCommits::new();
+    let mut queries = Vec::new();
+    let mut checked = Vec::new();
+    for repo in &gathered.repos {
+        let github = repo.push_url.as_deref().and_then(github_slug);
+        for commit in &repo.commits {
+            if commit.pushed || !commit.counts_after_push || !(from.as_str()..=to.as_str()).contains(&commit.day()) {
+                continue;
+            }
+            let locations = peers::locations(&gathered.placements, &repo.repo, &commit.sha);
+            if !locations.iter().any(|location| cached_peers.contains(location.machine.as_str())) {
+                continue;
+            }
+            states.entry(repo.repo.clone()).or_default().insert(commit.sha.clone(), CachedCommit::Unverified);
+            if online {
+                if let (Some(slug), Some(branch)) = (&github, &repo.default_branch) {
+                    queries.push((slug.clone(), branch.as_str(), commit.sha.as_str()));
+                    checked.push((&repo.repo, &commit.sha));
+                }
+            }
+        }
+    }
+    let queries: Vec<_> = queries.iter().map(|(slug, branch, sha)| ReachabilityQuery { slug, branch, sha }).collect();
+    for ((repo, sha), result) in checked.into_iter().zip(default_branch_reachability(&queries)) {
+        let commits = states.get_mut(repo).expect("query is for a cached commit");
+        match result {
+            Reachability::OnDefaultBranch => { commits.insert(sha.clone(), CachedCommit::Pushed); }
+            Reachability::Absent => { commits.remove(sha); }
+            Reachability::Unknown => {}
+        }
+    }
+    states
 }
 
 /// The repos alone, without GitHub's daily counts: every registered one plus the current one, or the current one.
-pub fn gather_repos(repo_arg: &str, scope: Scope, offline: bool) -> Result<Gathered, AppError> {
+pub fn gather_repos(repo_arg: &str, scope: Scope, offline: bool, mode: Mode) -> Result<Gathered, AppError> {
+    let mut gathered = gather_local(repo_arg, scope)?;
+    let cache = cache_dir()?;
+    if scope == Scope::Everything {
+        if offline && mode == Mode::RequireLive {
+            return Err(AppError::Invalid("--require-live cannot be used offline".into()));
+        }
+        peers::include(&mut gathered, &cache, mode)?;
+    } else if mode == Mode::RequireLive {
+        return Err(AppError::Invalid("--require-live requires an account-wide report".into()));
+    }
+    apply_push_targets(&mut gathered.repos, &cache, !offline && scope == Scope::Everything, &mut gathered.warnings);
+    Ok(gathered)
+}
+
+pub fn gather_local(repo_arg: &str, scope: Scope) -> Result<Gathered, AppError> {
     let config = Config::load()?;
     let cache = cache_dir()?;
     let mut roots = if scope == Scope::CurrentRepo { vec![repo_root(repo_arg)?] } else { config.repos.clone() };
     // The repo you are standing in always counts, registered or not.
-    if let Ok(root) = repo_root(repo_arg) {
-        if !roots.iter().any(|r| same_path(r, &root)) {
-            roots.push(root);
+    if scope == Scope::Everything {
+        if let Ok(root) = repo_root(repo_arg) {
+            if !roots.iter().any(|r| same_path(r, &root)) {
+                roots.push(root);
+            }
         }
     }
 
@@ -85,6 +156,9 @@ pub fn gather_repos(repo_arg: &str, scope: Scope, offline: bool) -> Result<Gathe
         match result {
             Ok(mut activity) => {
                 pushed_days.append(&mut activity.changed_days);
+                if activity.missing_author {
+                    warnings.push(format!("no author email configured for {root}; its commits are missing"));
+                }
                 // Linked worktrees of one repository share its history; count it once.
                 if repos.iter().any(|r: &RepoActivity| r.common_dir == activity.common_dir) {
                     continue;
@@ -95,9 +169,7 @@ pub fn gather_repos(repo_arg: &str, scope: Scope, offline: bool) -> Result<Gathe
         }
     }
     invalidate_days(&cache, &pushed_days);
-    // The current-repo view never asks GitHub, so it only uses what earlier runs learned.
-    apply_push_targets(&mut repos, &cache, !offline && scope == Scope::Everything, &mut warnings);
-    Ok(Gathered { config, repos, github: None, warnings })
+    Ok(Gathered { config, repos, github: None, warnings, peers: Vec::new(), placements: Placements::new(), cached_commits: CachedCommits::new() })
 }
 
 /// Marks repos whose pushes GitHub will not count: no remote, another host, or a fork. Only repos with unpushed

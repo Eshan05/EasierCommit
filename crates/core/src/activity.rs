@@ -51,6 +51,8 @@ pub struct RepoActivity {
     pub commits: Vec<LocalCommit>,
     /// True when nothing moved since the last scan and the cached index was used.
     pub from_cache: bool,
+    #[serde(skip)]
+    pub missing_author: bool,
     /// Days whose pushed commits changed since the last scan, so GitHub's cached counts for them are stale.
     #[serde(skip)]
     pub changed_days: Vec<String>,
@@ -133,6 +135,7 @@ pub fn repo_activity(root: &str, emails: &[String], cache_dir: &Path) -> Result<
                 name,
                 commits: cache.commits.clone(),
                 from_cache: true,
+                missing_author: !refs.trim().is_empty() && authors.is_empty(),
                 changed_days: Vec::new(),
                 common_dir,
                 default_branch: (!default.is_empty()).then_some(default),
@@ -154,6 +157,7 @@ pub fn repo_activity(root: &str, emails: &[String], cache_dir: &Path) -> Result<
         name,
         commits: cache.commits,
         from_cache: false,
+        missing_author: !refs.trim().is_empty() && authors.is_empty(),
         changed_days,
         common_dir,
         default_branch: (!default.is_empty()).then_some(default),

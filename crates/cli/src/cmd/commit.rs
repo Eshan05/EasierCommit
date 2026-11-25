@@ -143,7 +143,7 @@ fn check_limit(offline: bool, repo: &str, day: NaiveDate, allow: bool) -> Result
     }
     let from = day.checked_sub_days(Days::new(NEARBY_DAYS)).unwrap_or(day);
     let to = day.checked_add_days(Days::new(NEARBY_DAYS)).unwrap_or(day);
-    let mut gathered = gather(repo, Scope::Everything, offline, false, from, to)?;
+    let mut gathered = gather(repo, Scope::Everything, offline, false, from, to, crate::peers::Mode::Local)?;
     warn(&gathered.warnings);
     let max = gathered.config.max_per_day;
     let warn_at = gathered.warn_per_day();

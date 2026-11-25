@@ -363,7 +363,7 @@ fn heatmap_draws_the_window_as_data_svg_and_html() {
     assert_eq!(day["date"], "2026-11-23");
     assert_eq!(day["weekday"], 1);
     let counts = (day["base"].as_i64(), day["afterPush"].as_i64(), day["levelAfterPush"].as_u64());
-    assert_eq!(counts, (Some(0), Some(2), Some(4)), "{day}");
+    assert_eq!(counts, (Some(0), Some(2), Some(2)), "{day}");
     assert_eq!(map["totals"]["unpushedCounted"], 2);
 
     let toml = repo.ec(&["heatmap", "--from", "2026-11-20", "--to", "2026-11-26", "--format", "toml"]);
@@ -374,7 +374,7 @@ fn heatmap_draws_the_window_as_data_svg_and_html() {
     let svg = repo.ec(&["heatmap", "--around", "2026-11-23", "--days", "3", "--format", "svg"]);
     let svg = String::from_utf8_lossy(&svg.stdout);
     assert!(svg.starts_with("<svg"), "{svg}");
-    assert!(svg.contains("class=\"n0 p4 x\"") && svg.contains("data-date=\"2026-11-23\""), "{svg}");
+    assert!(svg.contains("class=\"n0 p2 x\"") && svg.contains("data-date=\"2026-11-23\""), "{svg}");
 
     let file = repo.home.join("out/heatmap.html");
     let output = repo.ec(&["heatmap", "--year", "2026", "-o", file.to_str().unwrap()]);
@@ -641,4 +641,182 @@ fn heatmap_has_streaks_and_the_page_lists_each_days_commits() {
     let html = fs::read_to_string(page).unwrap();
     assert!(html.contains(r#"<script type="application/json" id="ec-commits">{"2026-11-23":[{"repo":"repo""#), "{html}");
     assert!(html.contains("Streak"));
+}
+
+#[test]
+fn peer_snapshot_exports_registered_history_without_remote_credentials_or_local_paths() {
+    let repo = Repo::new().with_remote();
+    assert_eq!(repo.commit_at("new.txt", DATE).0, 0);
+    repo.git(&["remote", "set-url", "origin", "https://user:secret@example.com/owner/repo.git"]);
+    assert_eq!(repo.ec_json(&["repos", "add"]).0, 0);
+    let (code, snapshot) = repo.ec_json(&["peer", "snapshot"]);
+    assert_eq!(code, 0, "{snapshot}");
+    assert_eq!(snapshot["version"], 1);
+    assert_eq!(snapshot["skippedRepos"], 0);
+    let exported = &snapshot["repos"][0];
+    assert_eq!(exported["otherHost"], "example.com");
+    assert_eq!(exported["commits"].as_array().unwrap().len(), 2);
+    assert_eq!(exported["branches"][repo.head()], serde_json::json!(["main"]));
+    let json = snapshot.to_string();
+    assert!(!json.contains("secret") && !json.contains(&repo.dir.to_string_lossy().to_string()));
+}
+
+#[cfg(unix)]
+#[test]
+fn peer_reports_merge_live_and_cached_inventories_without_counting_shared_shas_twice() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let repo = Repo::new().with_remote();
+    assert_eq!(repo.commit_at("new.txt", DATE).0, 0);
+    let sha = repo.head();
+    repo.git(&["remote", "set-url", "origin", "git@github.com:Example/Project.git"]);
+    fs::create_dir_all(repo.home.join("cache/github")).unwrap();
+    fs::write(repo.home.join("config.toml"), "[peers.windows]\nhost = \"test-windows\"\n").unwrap();
+    let checked = chrono::Utc::now().timestamp();
+    fs::write(repo.home.join("cache/github/repos.json"), serde_json::json!({
+        "version": 1, "repos": {"example/project": {"found": true, "checked": checked}}
+    }).to_string()).unwrap();
+
+    let bin = repo.dir.parent().unwrap().join("bin");
+    fs::create_dir(&bin).unwrap();
+    let ssh = bin.join("ssh");
+    let input = bin.join("inventory.json");
+    fs::write(&ssh, "#!/bin/sh\nfor arg; do last=$arg; done\n[ \"$last\" = 'ec peer snapshot --json' ] || exit 99\ncat \"$TEST_INVENTORY\"\n").unwrap();
+    fs::set_permissions(&ssh, fs::Permissions::from_mode(0o700)).unwrap();
+    let set_inventory = |pushed: bool| {
+        let other_sha = "a".repeat(40);
+        fs::write(&input, serde_json::json!({
+            "version": 1, "skippedRepos": 0,
+            "repos": [{
+                "id":"0123456789abcdef", "name":"Project", "github":"example/project",
+                "hasRemote":true, "defaultBranch":"main",
+                "branches":{(sha.clone()): ["main"], (other_sha.clone()): ["topic"]},
+                "commits":[
+                    {"sha":sha,"date":DATE,"subject":"Shared", "pushed":pushed,"countsAfterPush":!pushed},
+                    {"sha":other_sha,"date":DATE,"subject":"Windows only","pushed":false,"countsAfterPush":false}
+                ]
+            }]
+        }).to_string()).unwrap();
+    };
+    let run = |args: &[&str]| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_ec"));
+        repo.isolate(&mut command);
+        let path = std::env::join_paths(std::iter::once(bin.clone())
+            .chain(std::env::split_paths(&std::env::var_os("PATH").unwrap()))).unwrap();
+        let output = command.env("PATH", path).env("TEST_INVENTORY", &input)
+            .env_remove("EASIERCOMMIT_OFFLINE").arg("--json").args(args).output().unwrap();
+        let json: Value = serde_json::from_slice(&output.stdout).unwrap_or_else(|e| {
+            panic!("{args:?}: {e} {}", String::from_utf8_lossy(&output.stderr))
+        });
+        (output.status.code().unwrap(), json)
+    };
+
+    set_inventory(false);
+    let (code, live) = run(&["unpushed", "--require-live"]);
+    assert_eq!(code, 0, "{live}");
+    assert_eq!(live["peers"][0]["state"], "live");
+    assert_eq!(live["total"], 2);
+    assert_eq!(live["counted"], 1);
+    let short = &sha[..7];
+    let shared = live["repos"][0]["commits"].as_array().unwrap().iter()
+        .find(|c| c["sha"] == short).unwrap();
+    assert_eq!(shared["placements"].as_array().unwrap().len(), 2);
+
+    fs::write(&input, "{ malformed").unwrap();
+    let (code, cached) = run(&["unpushed"]);
+    assert_eq!(code, 0, "{cached}");
+    assert_eq!(cached["peers"][0]["state"], "cached");
+    assert!(cached["peers"][0]["ageSeconds"].is_number());
+    assert_eq!(cached["total"], 2);
+    assert_eq!(run(&["unpushed", "--require-live"]).0, 1);
+    let (_, day) = run(&["day", "2026-11-23", "--offline"]);
+    let (_, heatmap) = run(&["heatmap", "--from", "2026-11-23", "--to", "2026-11-23", "--offline"]);
+    assert_eq!(day["unpushed"], 1);
+    assert_eq!(day["afterPush"], heatmap["days"][0]["afterPush"]);
+    assert_eq!(day["peers"][0]["state"], "cached");
+    assert_eq!(day["cachedUnverified"], 1, "offline cannot verify the cached SHA");
+    assert_eq!(day["afterPush"], 0);
+    assert!(day.get("remaining").is_none());
+    assert!(!day["overLimit"].as_bool().unwrap());
+
+    let github = bin.join("gh");
+    fs::write(&github, r#"#!/bin/sh
+case "$1:$2" in
+    config:get) printf 'example\n';;
+    api:graphql)
+        directory=$(dirname "$0")
+        case "$4" in
+            *contributionCalendar*) cat "$directory/github-calendar.json";;
+            *'compare(headRef:'*) cat "$directory/github-compare.json";;
+            *'object(oid:'*) cat "$directory/github-objects.json";;
+            *) exit 98;;
+        esac;;
+    *) exit 99;;
+esac
+"#).unwrap();
+    fs::set_permissions(&github, fs::Permissions::from_mode(0o700)).unwrap();
+    let set_calendar = |count| {
+        fs::write(bin.join("github-calendar.json"), serde_json::json!({"data":{"viewer":{
+            "login":"example","contributionsCollection":{"contributionCalendar":{"weeks":[{
+                "contributionDays":[{"date":"2026-11-23","contributionCount":count}]
+            }]}}
+        }}}).to_string()).unwrap();
+    };
+    let target = serde_json::json!({"name":"main", "target":{"oid":"b".repeat(40)}});
+    let set_objects = |object: Value| {
+        fs::write(bin.join("github-objects.json"), serde_json::json!({"data":{"r0":{
+            "defaultBranchRef":target, "object":object
+        }}}).to_string()).unwrap();
+    };
+    set_objects(serde_json::json!({"oid":sha,"__typename":"Commit"}));
+    let mut branch = target.clone();
+    branch["compare"] = serde_json::json!({"status":"BEHIND","headTarget":{"oid":sha}});
+    fs::write(bin.join("github-compare.json"),
+        serde_json::json!({"data":{"r0":{"defaultBranchRef":branch}}}).to_string()).unwrap();
+
+    // Windows is offline. GitHub has the commit, but may not have applied it to the calendar yet.
+    set_calendar(24);
+    let (code, pending) = run(&["day", "2026-11-23", "--refresh"]);
+    assert_eq!(code, 0, "{pending}");
+    assert_eq!(pending["source"], "github");
+    assert_eq!(pending["base"], 24);
+    assert_eq!(pending["afterPush"], 24);
+    assert_eq!(pending["cachedPushed"], 1);
+    assert_eq!(pending["commits"].as_array().unwrap().iter().filter(|c| c["cachedStatus"] == "pushed").count(), 1);
+
+    // Once GitHub counts it, the stale Windows snapshot must not take the result from 25 to 26.
+    set_calendar(25);
+    let (code, received) = run(&["heatmap", "--from", "2026-11-23", "--to", "2026-11-23", "--refresh"]);
+    assert_eq!(code, 0, "{received}");
+    assert_eq!(received["days"][0]["base"], 25);
+    assert_eq!(received["days"][0]["afterPush"], 25);
+    assert_eq!(received["days"][0]["cachedPushed"], 1);
+    assert_eq!(received["overLimitDays"], serde_json::json!([]));
+
+    set_calendar(24);
+    set_objects(Value::Null);
+    let (_, absent) = run(&["day", "2026-11-23", "--refresh"]);
+    assert_eq!(absent["afterPush"], 25, "a verified absent SHA stays in the projection");
+    assert!(absent.get("cachedUnverified").is_none());
+
+    set_calendar(26);
+    fs::write(bin.join("github-objects.json"), r#"{"data":{"r0":null}}"#).unwrap();
+    let (_, unknown) = run(&["day", "2026-11-23", "--refresh"]);
+    assert_eq!(unknown["cachedUnverified"], 1, "a hidden repository is not proof the SHA is absent");
+    assert_eq!(unknown["afterPush"], 26);
+    assert!(unknown.get("remaining").is_none());
+    assert_eq!(unknown["overLimit"], false);
+
+    let (_, local) = run(&["unpushed", "--local", "--offline"]);
+    assert_eq!(local["total"], 1);
+    assert!(local.get("peers").is_none());
+
+    set_inventory(true);
+    let (code, pushed) = run(&["unpushed", "--require-live"]);
+    assert_eq!(code, 0, "{pushed}");
+    assert_eq!(pushed["total"], 1, "a remote-tracking ref on Windows supersedes the Mac's unpushed status");
+    assert_eq!(pushed["counted"], 0);
+    let (_, day) = run(&["day", "2026-11-23", "--offline"]);
+    assert_eq!(day["base"], 1);
+    assert_eq!(day["afterPush"], 1);
 }

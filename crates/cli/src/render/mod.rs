@@ -59,12 +59,33 @@ pub fn describe(day: &HeatDay, max_per_day: u32, warn_per_day: u32) -> String {
         }
         text += &format!(" → {} after push", day.after_push);
     }
+    let notes = cached_notes(day.cached_pushed, day.cached_unverified);
+    if !notes.is_empty() {
+        text += &format!(", {notes}");
+    }
     if day.over_limit {
         text += &format!(", over the limit of {max_per_day}");
     } else if day.over_warning {
         text += &format!(", past the warning of {warn_per_day}");
     }
     text
+}
+
+pub fn cached_notes(pushed: u32, unverified: u32) -> String {
+    let mut notes = Vec::new();
+    if pushed > 0 {
+        let noun = if pushed == 1 { "commit" } else { "commits" };
+        notes.push(format!("{pushed} cached {noun} already on GitHub; contribution status unknown"));
+    }
+    if unverified > 0 {
+        let noun = if unverified == 1 { "commit" } else { "commits" };
+        notes.push(format!("{unverified} unverified cached {noun} excluded from the projection; daily limit status unknown"));
+    }
+    notes.join(". ")
+}
+
+pub fn notable_day(day: &HeatDay) -> bool {
+    day.unpushed > 0 || day.over_limit || day.over_warning || day.cached_pushed > 0 || day.cached_unverified > 0
 }
 
 pub fn projected(day: &HeatDay) -> bool {

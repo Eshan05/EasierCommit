@@ -1,6 +1,7 @@
 //! User settings shared by the CLI (and later the app): registered repos, the daily limit and extra author emails.
 //! Config lives in the OS config folder, caches in the local data folder. `EASIERCOMMIT_HOME` puts both in one place.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -22,11 +23,21 @@ pub struct Config {
     pub emails: Vec<String>,
     /// Work-tree roots included in day and heatmap views.
     pub repos: Vec<String>,
+    /// SSH peers included in account-wide CLI reports.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub peers: BTreeMap<String, PeerConfig>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PeerConfig {
+    pub host: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ssh_config: Option<PathBuf>,
 }
 
 impl Default for Config {
     fn default() -> Self {
-        Config { max_per_day: DEFAULT_MAX_PER_DAY, warn_per_day: DEFAULT_WARN_PER_DAY, emails: Vec::new(), repos: Vec::new() }
+        Config { max_per_day: DEFAULT_MAX_PER_DAY, warn_per_day: DEFAULT_WARN_PER_DAY, emails: Vec::new(), repos: Vec::new(), peers: BTreeMap::new() }
     }
 }
 
@@ -102,7 +113,7 @@ pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), AppError> {
 }
 
 /// A short, stable file name for a key such as a repo path. Only used for cache file names.
-pub(crate) fn cache_key(text: &str) -> String {
+pub fn cache_key(text: &str) -> String {
     // FNV-1a: stable across Rust versions, unlike the std hasher.
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     for byte in text.as_bytes() {
